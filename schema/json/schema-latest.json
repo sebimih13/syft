@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "anchore.io/schema/syft/json/16.1.13/document",
+  "$id": "anchore.io/schema/syft/json/16.1.14/document",
   "$ref": "#/$defs/Document",
   "$defs": {
     "AlpmDbEntry": {
@@ -1873,6 +1873,10 @@
           "$ref": "#/$defs/JavaPomProject",
           "description": "PomProject is parsed pom.xml file contents"
         },
+        "identity": {
+          "$ref": "#/$defs/JavaArchiveIdentity",
+          "description": "Identity records how the archive's package coordinates were determined."
+        },
         "digest": {
           "items": {
             "$ref": "#/$defs/Digest"
@@ -1886,6 +1890,39 @@
         "virtualPath"
       ],
       "description": "JavaArchive encapsulates all Java ecosystem metadata for a package as well as an (optional) parent relationship."
+    },
+    "JavaArchiveIdentity": {
+      "properties": {
+        "groupId": {
+          "type": "string"
+        },
+        "groupSource": {
+          "type": "string"
+        },
+        "groupCandidate": {
+          "type": "string"
+        },
+        "groupCandidateSource": {
+          "type": "string"
+        },
+        "artifactSource": {
+          "type": "string"
+        },
+        "versionSources": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "repositoryValidation": {
+          "type": "string"
+        },
+        "bundleClassPath": {
+          "type": "string"
+        }
+      },
+      "type": "object",
+      "description": "JavaArchiveIdentity records coordinate evidence from a Java archive."
     },
     "JavaJvmInstallation": {
       "properties": {

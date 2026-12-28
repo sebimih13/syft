@@ -10,6 +10,9 @@ configs: # AUTO-GENERATED - config structs and their fields
       - key: UseNetwork
         description: UseNetwork enables network operations for java package metadata enrichment, such as fetching parent POMs and license information.
         app_key: java.use-network
+      - key: UseNetworkForArchiveValidation
+        description: UseNetworkForArchiveValidation verifies candidate archive coordinates against JAR bytes at MavenBaseURL.
+        app_key: java.use-network-for-archive-validation
       - key: UseMavenLocalRepository
         description: UseMavenLocalRepository enables searching the local maven repository (`~/.m2/repository` by default) for parent POMs and other metadata.
         app_key: java.use-maven-local-repository

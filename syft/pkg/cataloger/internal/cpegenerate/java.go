@@ -197,6 +197,9 @@ func GroupIDsFromJavaPackage(p pkg.Package) (groupIDs []string) {
 // This function is similar to GroupIDFromJavaPackage, but returns all possible group IDs and is less strict
 // It is used as a way to generate possible candidates for CPE matching.
 func GroupIDsFromJavaMetadata(pkgName, version string, metadata pkg.JavaArchive) (groupIDs []string) {
+	if metadata.Identity != nil && startsWithTopLevelDomain(metadata.Identity.GroupID) {
+		groupIDs = append(groupIDs, metadata.Identity.GroupID)
+	}
 	groupIDs = append(groupIDs, groupIDsFromPomProperties(metadata.PomProperties)...)
 	groupIDs = append(groupIDs, groupIDsFromPomProject(metadata.PomProject)...)
 	groupIDs = append(groupIDs, groupIDsFromJavaManifest(pkgName, version, metadata.Manifest)...)

@@ -14,7 +14,6 @@ import (
 
 	"github.com/anchore/syft/internal/archive"
 	"github.com/anchore/syft/internal/tmpdir"
-	"github.com/anchore/syft/internal/unknown"
 	"github.com/anchore/syft/syft/file"
 	"github.com/anchore/syft/syft/internal/fileresolver"
 	"github.com/anchore/syft/syft/pkg"
@@ -81,11 +80,7 @@ func Test_archiveContentsCataloger_reportsNothingForAnArchiveThatIsNotJava(t *te
 	assert.Empty(t, pkgs)
 }
 
-func Test_archiveContentsCataloger_noManifestIsNoPackage(t *testing.T) {
-	// unchanged from the archive-reading cataloger, and the whole coverage argument: a jar with no
-	// META-INF/MANIFEST.MF yields nothing today either, so requiring the contents to be traversed takes
-	// away less than it appears to. The maven metadata here is never consulted - without a main package
-	// there is nothing to attach it to.
+func Test_archiveContentsCataloger_noManifestRetainsArchiveAndBundledPackages(t *testing.T) {
 	entries := map[string]string{
 		"META-INF/maven/com.other/bundled-dep/pom.properties": "groupId=com.other\nartifactId=bundled-dep\nversion=4.5.6\n",
 		"com/example/Thing.class":                             "not really bytecode",
@@ -99,14 +94,14 @@ func Test_archiveContentsCataloger_noManifestIsNoPackage(t *testing.T) {
 	ctx := archive.WithTraversal(context.Background(), &archive.Traversal{
 		Location: file.NewLocation("no-manifest-1.0.0.jar"),
 	})
-	pkgs, _, err := NewArchiveCataloger(DefaultArchiveCatalogerConfig()).Catalog(ctx, resolver)
-	assert.Empty(t, pkgs)
-	// reported against the archive rather than swallowed, and as an unknown rather than a scan failure
-	require.Error(t, err)
-	coordErrs, remaining := unknown.ExtractCoordinateErrors(err)
-	assert.NoError(t, remaining)
-	require.Len(t, coordErrs, 1)
-	assert.Equal(t, "no-manifest-1.0.0.jar", coordErrs[0].Coordinates.RealPath)
+	pkgs, relationships, err := NewArchiveCataloger(DefaultArchiveCatalogerConfig()).Catalog(ctx, resolver)
+	require.NoError(t, err)
+	require.Len(t, pkgs, 2)
+	assert.Equal(t, "pkg:generic/no-manifest@1.0.0", pkgs[0].PURL)
+	assert.Equal(t, "pkg:maven/com.other/bundled-dep@4.5.6", pkgs[1].PURL)
+	require.Len(t, relationships, 1)
+	assert.Equal(t, pkgs[0].ID(), relationships[0].To.ID())
+	assert.Equal(t, pkgs[1].ID(), relationships[0].From.ID())
 }
 
 func Test_archiveContentsCataloger_readsWhatWasExtractedAndNoMore(t *testing.T) {
@@ -134,8 +129,8 @@ func Test_archiveContentsCataloger_readsWhatWasExtractedAndNoMore(t *testing.T) 
 	require.Len(t, pkgs, 1)
 	assert.Equal(t, "example-lib", pkgs[0].Name)
 	assert.Equal(t, "1.2.3", pkgs[0].Version)
-	assert.Equal(t, "pkg:maven/example-lib/example-lib@1.2.3", pkgs[0].PURL,
-		"with no pom to name the group, the group falls back to the artifact id")
+	assert.Equal(t, "pkg:generic/example-lib@1.2.3", pkgs[0].PURL,
+		"truncation leaves no reliable Maven group")
 }
 
 // jarEntries is one java archive's worth of content, used both to build the archive the

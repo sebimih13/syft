@@ -10,6 +10,14 @@ import (
 
 // PackageURL returns the PURL for the specific java package (see https://github.com/package-url/purl-spec)
 func packageURL(name, version string, metadata pkg.JavaArchive) string {
+	if metadata.Identity != nil {
+		purlType := packageurl.TypeGeneric
+		if metadata.Identity.GroupID != "" {
+			purlType = packageurl.TypeMaven
+		}
+		return packageurl.NewPackageURL(purlType, metadata.Identity.GroupID, name, version, nil, "").ToString()
+	}
+
 	var groupID = name
 
 	if gID := groupIDFromJavaMetadata(name, version, metadata); gID != "" {
@@ -33,6 +41,10 @@ func packageURL(name, version string, metadata pkg.JavaArchive) string {
 // 3. The group ID from a select map of known group IDs (see cpegenerate.ArtifactIDToGroupID)
 // 4. The group ID from the Java manifest
 func groupIDFromJavaMetadata(pkgName, version string, metadata pkg.JavaArchive) (groupID string) {
+	if metadata.Identity != nil {
+		return metadata.Identity.GroupID
+	}
+
 	if groupID = groupIDFromPomProperties(metadata.PomProperties); groupID != "" {
 		return groupID
 	}

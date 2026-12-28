@@ -391,8 +391,9 @@ func TestExtract_readsEntriesAndDigestsTheArchive(t *testing.T) {
 	t.Cleanup(extracted.Cleanup)
 
 	assert.NoError(t, extracted.Truncated)
-	require.Len(t, extracted.Digests, 1)
+	require.Len(t, extracted.Digests, 2)
 	assert.Equal(t, "sha1", extracted.Digests[0].Algorithm)
+	assert.Equal(t, "sha256", extracted.Digests[1].Algorithm)
 
 	locations, err := extracted.FilesByGlob("**/*.txt")
 	require.NoError(t, err)

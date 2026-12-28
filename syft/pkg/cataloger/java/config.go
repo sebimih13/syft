@@ -18,6 +18,12 @@ type ArchiveCatalogerConfig struct {
 	// app-config: java.use-network
 	UseNetwork bool `yaml:"use-network" json:"use-network" mapstructure:"use-network"`
 
+	// UseNetworkForArchiveValidation verifies candidate archive coordinates against JAR bytes at MavenBaseURL.
+	// app-config: java.use-network-for-archive-validation
+	UseNetworkForArchiveValidation bool `yaml:"use-network-for-archive-validation" json:"use-network-for-archive-validation" mapstructure:"use-network-for-archive-validation"`
+
+	archiveVerifier *archiveVerifier
+
 	// UseMavenLocalRepository enables searching the local maven repository (`~/.m2/repository` by default) for parent POMs and other metadata.
 	// app-config: java.use-maven-local-repository
 	UseMavenLocalRepository bool `yaml:"use-maven-localrepository" json:"use-maven-localrepository" mapstructure:"use-maven-localrepository"`
@@ -59,6 +65,11 @@ func DefaultArchiveCatalogerConfig() ArchiveCatalogerConfig {
 
 func (j ArchiveCatalogerConfig) WithUseNetwork(input bool) ArchiveCatalogerConfig {
 	j.UseNetwork = input
+	return j
+}
+
+func (j ArchiveCatalogerConfig) WithUseNetworkForArchiveValidation(input bool) ArchiveCatalogerConfig {
+	j.UseNetworkForArchiveValidation = input
 	return j
 }
 

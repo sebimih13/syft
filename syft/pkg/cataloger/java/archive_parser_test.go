@@ -82,7 +82,9 @@ func TestSearchMavenForLicenses(t *testing.T) {
 			require.NoError(t, err)
 
 			// assert licenses are discovered from upstream
-			_, _, _, parsedPom := ap.discoverMainPackageFromPomInfo(pkgtest.Context(t))
+			properties, projects, err := ap.discoverMavenFiles(pkgtest.Context(t))
+			require.NoError(t, err)
+			_, _, _, _, parsedPom := ap.discoverMainPackageFromPomInfo(pkgtest.Context(t), nil, properties, projects)
 			require.NotNil(t, parsedPom, "expected to find pom information in the fixture")
 			require.NotNil(t, parsedPom.project, "expected parsedPom to have a project")
 			resolvedLicenses, _ := ap.maven.ResolveLicenses(pkgtest.Context(t), parsedPom.project)
@@ -257,7 +259,7 @@ func TestParseJar(t *testing.T) {
 				"example-java-app-gradle": {
 					Name:     "example-java-app-gradle",
 					Version:  "0.1.0",
-					PURL:     "pkg:maven/example-java-app-gradle/example-java-app-gradle@0.1.0",
+					PURL:     "pkg:generic/example-java-app-gradle@0.1.0",
 					Language: pkg.Java,
 					Type:     pkg.JavaPkg,
 					Licenses: pkg.NewLicenseSet(
@@ -610,7 +612,7 @@ func TestParseJar(t *testing.T) {
 				}
 				a.Licenses = pkg.NewLicenseSet(licenses...)
 
-				pkgtest.AssertPackagesEqual(t, e, a, cmpopts.IgnoreFields(pkg.License{}, "Contents"))
+				pkgtest.AssertPackagesEqual(t, e, a, cmpopts.IgnoreFields(pkg.License{}, "Contents"), cmpopts.IgnoreFields(pkg.JavaArchive{}, "Identity"))
 			}
 		})
 	}
@@ -638,8 +640,12 @@ func TestParseNestedJar(t *testing.T) {
 					Version: "1.7.29",
 				},
 				{
-					Name:    "tomcat-embed-websocket",
+					Name:    "org.apache.tomcat-embed-websocket",
 					Version: "9.0.29",
+				},
+				{
+					Name:    "org.apache.tomcat-embed-websocket",
+					Version: "9.0",
 				},
 				{
 					Name:    "spring-boot-starter-validation",
@@ -754,12 +760,20 @@ func TestParseNestedJar(t *testing.T) {
 					Version: "2.10.1",
 				},
 				{
-					Name:    "tomcat-embed-core",
+					Name:    "org.apache.tomcat-embed-core",
 					Version: "9.0.29",
 				},
 				{
-					Name:    "tomcat-embed-el",
+					Name:    "org.apache.tomcat-embed-core",
+					Version: "9.0",
+				},
+				{
+					Name:    "org.apache.tomcat-embed-jasper-el",
 					Version: "9.0.29",
+				},
+				{
+					Name:    "org.apache.tomcat-embed-jasper-el",
+					Version: "9.0",
 				},
 				{
 					Name:    "spring-beans",
@@ -1612,7 +1626,7 @@ func Test_parseJavaArchive_regressions(t *testing.T) {
 				FromFile(t, generateJavaMetadataJarFixture(t, tt.fixtureName, tt.fileExtension)).
 				Expects(tt.expectedPkgs, tt.expectedRelationships).
 				WithCompareOptions(
-					cmpopts.IgnoreFields(pkg.JavaArchive{}, "ArchiveDigests"),
+					cmpopts.IgnoreFields(pkg.JavaArchive{}, "ArchiveDigests", "Identity"),
 					cmp.Comparer(func(x, y pkg.KeyValue) bool {
 						if x.Key != y.Key {
 							return false
@@ -1661,7 +1675,9 @@ func Test_deterministicMatchingPomProperties(t *testing.T) {
 					defer cleanupFn()
 					require.NoError(t, err)
 
-					groupID, artifactID, version, _ := parser.discoverMainPackageFromPomInfo(pkgtest.Context(t))
+					properties, projects, err := parser.discoverMavenFiles(pkgtest.Context(t))
+					require.NoError(t, err)
+					groupID, artifactID, version, _, _ := parser.discoverMainPackageFromPomInfo(pkgtest.Context(t), nil, properties, projects)
 					require.Equal(t, test.expected, maven.NewID(groupID, artifactID, version))
 				}()
 			}

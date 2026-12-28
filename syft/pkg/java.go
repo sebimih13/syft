@@ -111,11 +111,26 @@ type JavaArchive struct {
 	// PomProject is parsed pom.xml file contents
 	PomProject *JavaPomProject `mapstructure:"PomProject" json:"pomProject,omitempty"`
 
+	// Identity records how the archive's package coordinates were determined.
+	Identity *JavaArchiveIdentity `hash:"ignore" json:"identity,omitempty" cyclonedx:"identity"`
+
 	// ArchiveDigests is cryptographic hashes of the archive file
 	ArchiveDigests []file.Digest `hash:"ignore" json:"digest,omitempty"`
 
 	// Parent is reference to parent package (for nested archives)
 	Parent *Package `hash:"ignore" json:"-"`
+}
+
+// JavaArchiveIdentity records coordinate evidence from a Java archive.
+type JavaArchiveIdentity struct {
+	GroupID              string   `json:"groupId,omitempty" cyclonedx:"groupID"`
+	GroupSource          string   `json:"groupSource,omitempty" cyclonedx:"groupSource"`
+	GroupCandidate       string   `json:"groupCandidate,omitempty" cyclonedx:"groupCandidate"`
+	GroupCandidateSource string   `json:"groupCandidateSource,omitempty" cyclonedx:"groupCandidateSource"`
+	ArtifactSource       string   `json:"artifactSource,omitempty" cyclonedx:"artifactSource"`
+	VersionSources       []string `json:"versionSources,omitempty" cyclonedx:"versionSources"`
+	RepositoryValidation string   `json:"repositoryValidation,omitempty" cyclonedx:"repositoryValidation"`
+	BundleClassPath      string   `json:"bundleClassPath,omitempty" cyclonedx:"bundleClassPath"`
 }
 
 // JavaPomProperties represents the fields of interest extracted from a Java archive's pom.properties file.

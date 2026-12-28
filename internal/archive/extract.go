@@ -189,9 +189,8 @@ func (r *Resolver) extract(ctx context.Context, format archives.Extractor, conte
 	return err
 }
 
-// archiveDigestHashes are the digests taken of an archive as a whole: SHA-1, matching what the java
-// cataloger reports for a jar.
-var archiveDigestHashes = []crypto.Hash{crypto.SHA1}
+// archiveDigestHashes contains SHA-1 for Java reporting and SHA-256 for optional Maven archive validation.
+var archiveDigestHashes = []crypto.Hash{crypto.SHA1, crypto.SHA256}
 
 // digestsOf digests the archive's own bytes while they are in hand. A failure is logged and returns
 // nothing rather than discarding an archive that extracted fine.

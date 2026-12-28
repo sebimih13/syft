@@ -59,6 +59,7 @@ const eclipseClasspathDualLicense = "EPL-2.0 OR GPL-2.0-only WITH Classpath-exce
 // javaArchiveHashes are all the current hash algorithms used to calculate archive digests
 var javaArchiveHashes = []crypto.Hash{
 	crypto.SHA1,
+	crypto.SHA256,
 }
 
 // archiveParser reads one java archive, whether this cataloger opened the archive file or the archive
@@ -179,30 +180,35 @@ func (j *archiveParser) parse(ctx context.Context, parentPkg *pkg.Package) ([]pk
 	var pkgs []pkg.Package
 	var relationships []artifact.Relationship
 
-	// find the parent package from the java manifest
-	mainPkg, err := j.discoverMainPackage(ctx)
+	manifest, err := j.discoverManifest(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("could not generate package from %s: %w", j.location.FullNestedPath(), err)
+		return nil, nil, fmt.Errorf("could not read manifest from %s: %w", j.location.FullNestedPath(), err)
 	}
 
-	// find aux packages from pom.properties/pom.xml and potentially modify the existing parentPkg
-	// NOTE: we cannot generate sha1 digests from packages discovered via pom.properties/pom.xml
-	// IMPORTANT!: discoverPkgsFromAllMavenFiles may change mainPkg information, so needs to be called before SetID and before copying for relationships, etc.
-	auxPkgs, err := j.discoverPkgsFromAllMavenFiles(ctx, mainPkg)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	if mainPkg != nil {
-		finalizePackage(mainPkg)
-		pkgs = append(pkgs, *mainPkg)
-
-		if parentPkg != nil {
-			relationships = append(relationships, artifact.Relationship{
-				From: *mainPkg,
-				To:   *parentPkg,
-				Type: artifact.DependencyOfRelationship,
-			})
+	var mainPkg *pkg.Package
+	var auxPkgs []pkg.Package
+	_, weave := manifestAttribute(manifest, "Weave-Classes")
+	if !weave && (manifest != nil || strings.EqualFold(j.fileInfo.extension(), "jar")) {
+		properties, projects, err := j.discoverMavenFiles(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		mainPkgs := j.discoverMainPackages(ctx, manifest, properties, projects, parentPkg)
+		if len(mainPkgs) > 0 {
+			mainPkg = &mainPkgs[0]
+			auxPkgs = j.discoverAuxiliaryPackages(ctx, properties, projects, mainPkg)
+		}
+		for i := range mainPkgs {
+			p := &mainPkgs[i]
+			finalizePackage(p)
+			pkgs = append(pkgs, *p)
+			if parentPkg != nil {
+				relationships = append(relationships, artifact.Relationship{
+					From: *p,
+					To:   *parentPkg,
+					Type: artifact.DependencyOfRelationship,
+				})
+			}
 		}
 	}
 
@@ -263,101 +269,141 @@ func finalizePackage(p *pkg.Package) {
 	p.SetID()
 }
 
-// discoverMainPackage parses the root Java manifest used as the parent package to all discovered nested packages.
-func (j *archiveParser) discoverMainPackage(ctx context.Context) (*pkg.Package, error) {
-	// search and parse java manifest files
-	manifestMatches := j.entries.glob(manifestGlob)
-	if len(manifestMatches) > 1 {
-		return nil, fmt.Errorf("found multiple manifests in the jar: %+v", manifestMatches)
-	} else if len(manifestMatches) == 0 {
-		// we did not find any manifests, but that may not be a problem (there may be other information to generate packages for)
+// discoverManifest reads the optional main archive manifest.
+func (j *archiveParser) discoverManifest(ctx context.Context) (*pkg.JavaManifest, error) {
+	matches := j.entries.glob(manifestGlob)
+	if len(matches) > 1 {
+		return nil, fmt.Errorf("found multiple manifests in the jar: %+v", matches)
+	}
+	if len(matches) == 0 {
 		return nil, nil
 	}
-
-	// fetch the manifest file
-	contents, err := j.entries.contents(ctx, manifestMatches...)
+	contents, err := j.entries.contents(ctx, matches...)
 	if err != nil {
-		return nil, fmt.Errorf("unable to extract java manifests (%s): %w", j.location.FullNestedPath(), err)
+		return nil, fmt.Errorf("unable to extract java manifest: %w", err)
 	}
-
-	// parse the manifest file into a rich object
-	manifestContents := contents[manifestMatches[0]]
-	manifest, err := parseJavaManifest(j.virtualPath(), strings.NewReader(manifestContents))
+	manifest, err := parseJavaManifest(j.virtualPath(), strings.NewReader(contents[matches[0]]))
 	if err != nil {
 		log.Debugf("failed to parse java manifest (%s): %+v", j.location.FullNestedPath(), err)
 		return nil, nil
 	}
-
-	// check for existence of Weave-Classes manifest key in order to exclude jars getting misrepresented as
-	// their targeted counterparts, e.g. newrelic spring and tomcat instrumentation
-	if _, ok := manifest.Main.Get("Weave-Classes"); ok {
-		log.Debugf("excluding archive due to Weave-Classes manifest entry: %s", j.location.FullNestedPath())
-		return nil, nil
-	}
-
-	name, version, lics, parsedPom := j.discoverNameVersionLicense(ctx, manifest)
-	var pkgPomProject *pkg.JavaPomProject
-	if parsedPom != nil {
-		pkgPomProject = newPomProject(ctx, j.maven, parsedPom.path, parsedPom.project)
-	}
-
-	return &pkg.Package{
-		// TODO: maybe select name should just have a pom properties in it?
-		Name:     name,
-		Version:  version,
-		Language: pkg.Java,
-		Licenses: pkg.NewLicenseSet(lics...),
-		Locations: file.NewLocationSet(
-			j.location.WithAnnotation(pkg.EvidenceAnnotationKey, pkg.PrimaryEvidenceAnnotation),
-		),
-		Type: j.fileInfo.pkgType(),
-		Metadata: pkg.JavaArchive{
-			VirtualPath:    j.virtualPath(),
-			Manifest:       manifest,
-			PomProject:     pkgPomProject,
-			ArchiveDigests: j.archiveDigests,
-		},
-	}, nil
+	return manifest, nil
 }
 
-func (j *archiveParser) discoverNameVersionLicense(ctx context.Context, manifest *pkg.JavaManifest) (string, string, []pkg.License, *parsedPomProject) {
-	// we use j.location because we want to associate the license declaration with where we discovered the contents in the manifest
-	// TODO: when we support locations of paths within archives we should start passing the specific manifest location object instead of the top jar
-	lics := combineEclipseClasspathAlternatives(pkg.NewLicensesFromLocationWithContext(ctx, j.location, selectLicenses(manifest)...))
-	/*
-		We should name and version from, in this order:
-		1. pom.properties if we find exactly 1
-		2. pom.xml if we find exactly 1
-		3. manifest
-		4. filename
-	*/
-	groupID, artifactID, version, parsedPom := j.discoverMainPackageFromPomInfo(ctx)
-	if artifactID == "" {
-		artifactID = selectName(manifest, j.fileInfo)
+func manifestAttribute(manifest *pkg.JavaManifest, name string) (string, bool) {
+	if manifest == nil {
+		return "", false
 	}
-	if version == "" {
-		version = selectVersion(manifest, j.fileInfo)
-	}
-	if version == "" {
-		version = j.versionFromPropertiesFile(ctx, manifest)
+	return manifest.Main.Get(name)
+}
+
+func (j *archiveParser) discoverMainPackages(ctx context.Context, manifest *pkg.JavaManifest,
+	properties map[string]pkg.JavaPomProperties, projects map[string]*parsedPomProject, parent *pkg.Package) []pkg.Package {
+	group, name, version, pomProperties, parsedPom := j.discoverMainPackageFromPomInfo(ctx, manifest, properties, projects)
+	var project *pkg.JavaPomProject
+	if parsedPom != nil {
+		project = newPomProject(ctx, j.maven, parsedPom.path, parsedPom.project)
 	}
 
-	if len(lics) == 0 {
-		fileLicenses := j.getLicenseFromFileInArchive(ctx)
-		if fileLicenses != nil {
-			lics = append(lics, fileLicenses...)
+	var identity *pkg.JavaArchiveIdentity
+	var versions []archiveVersion
+	if strings.EqualFold(j.fileInfo.extension(), "jar") {
+		identity = &pkg.JavaArchiveIdentity{BundleClassPath: j.declaredBundleClassPath(parent)}
+		if group != "" {
+			identity.GroupID = group
+			identity.GroupSource = pomEvidence(group, pomProperties.GroupID, "groupId", pomProperties, parsedPom)
+		} else {
+			identity.GroupID, identity.GroupSource = manifestGroup(manifest)
+			if identity.GroupID == "" {
+				identity.GroupCandidate, identity.GroupCandidateSource = j.weakArchiveGroup(manifest)
+			}
 		}
+		if name != "" {
+			identity.ArtifactSource = pomEvidence(name, pomProperties.ArtifactID, "artifactId", pomProperties, parsedPom)
+		} else {
+			name, identity.ArtifactSource = archiveName(manifest, j.fileInfo)
+		}
+		if version != "" {
+			versions = []archiveVersion{{value: version, sources: []string{pomEvidence(version, pomProperties.Version, "version", pomProperties, parsedPom)}}}
+		} else {
+			versions = j.fallbackArchiveVersions(ctx, manifest)
+		}
+	} else {
+		if name == "" {
+			name = selectName(manifest, j.fileInfo)
+		}
+		if version == "" {
+			version = selectVersion(manifest, j.fileInfo)
+		}
+		if version == "" {
+			version = j.versionFromPropertiesFile(ctx, manifest)
+		}
+		versions = []archiveVersion{{value: version}}
 	}
 
-	// If we didn't find any licenses in the archive so far, we'll try again in Maven Central using groupIDFromJavaMetadata
+	if name == "" {
+		return nil
+	}
+	lics := j.discoverArchiveLicenses(ctx, group, name, versions[0].value, parsedPom, manifest)
+	main := pkg.Package{
+		Name:      name,
+		Language:  pkg.Java,
+		Licenses:  pkg.NewLicenseSet(lics...),
+		Locations: file.NewLocationSet(j.location.WithAnnotation(pkg.EvidenceAnnotationKey, pkg.PrimaryEvidenceAnnotation)),
+		Type:      j.fileInfo.pkgType(),
+	}
+	metadata := pkg.JavaArchive{
+		VirtualPath:    j.virtualPath(),
+		Manifest:       manifest,
+		PomProject:     project,
+		ArchiveDigests: slices.DeleteFunc(slices.Clone(j.archiveDigests), func(d file.Digest) bool { return d.Algorithm == "sha256" }),
+	}
+	if pomProperties.Path != "" && identity != nil {
+		metadata.PomProperties = &pomProperties
+	}
+
+	packages := make([]pkg.Package, 0, len(versions))
+	for _, v := range versions {
+		if identity != nil {
+			variant := *identity
+			variant.VersionSources = v.sources
+			candidate := variant.GroupID
+			if candidate == "" {
+				candidate = variant.GroupCandidate
+			}
+			variant.RepositoryValidation = j.cfg.archiveVerifier.verify(ctx, j.archiveDigests, candidate, name, v.value)
+			if variant.RepositoryValidation == archiveMatch && variant.GroupID == "" {
+				variant.GroupID = candidate
+				variant.GroupSource = "Maven repository JAR bytes"
+			}
+			metadata.Identity = &variant
+		}
+		main.Version = v.value
+		main.Metadata = metadata
+		packages = append(packages, main)
+	}
+	return packages
+}
+
+func pomEvidence(value, propertyValue, field string, properties pkg.JavaPomProperties, project *parsedPomProject) string {
+	if properties.Path != "" && value == propertyValue {
+		return properties.Path + "#" + field
+	}
+	if project != nil {
+		return project.path + "#" + field
+	}
+	return ""
+}
+
+func (j *archiveParser) discoverArchiveLicenses(ctx context.Context, groupID, artifactID, version string, parsedPom *parsedPomProject, manifest *pkg.JavaManifest) []pkg.License {
+	lics := combineEclipseClasspathAlternatives(pkg.NewLicensesFromLocationWithContext(ctx, j.location, selectLicenses(manifest)...))
 	if len(lics) == 0 {
-		// Today we don't have a way to distinguish between licenses from the manifest and licenses from the pom.xml
-		// until the file.Location object can support sub-paths (i.e. paths within archives, recursively; issue https://github.com/anchore/syft/issues/2211).
-		// Until then it's less confusing to use the licenses from the pom.xml only if the manifest did not list any.
+		lics = j.getLicenseFromFileInArchive(ctx)
+	}
+	if len(lics) == 0 {
 		lics = j.findLicenseFromJavaMetadata(ctx, groupID, artifactID, version, parsedPom, manifest)
 	}
-
-	return artifactID, version, lics, parsedPom
+	return lics
 }
 
 // findLicenseFromJavaMetadata attempts to find license information from all available maven metadata properties and pom info
@@ -506,18 +552,45 @@ type parsedPomProject struct {
 	project *maven.Project
 }
 
-// discoverMainPackageFromPomInfo attempts to resolve maven groupId, artifactId, version and other info from found pom information
-func (j *archiveParser) discoverMainPackageFromPomInfo(ctx context.Context) (group, name, version string, parsedPom *parsedPomProject) {
-	// Find the pom.properties/pom.xml if the names seem like a plausible match
-	properties, _ := pomPropertiesByParentPath(ctx, j.entries, j.location, j.entries.glob(pomPropertiesGlob))
-	projects, _ := pomProjectByParentPath(ctx, j.entries, j.location, j.entries.glob(pomXMLGlob))
+func (j *archiveParser) discoverMavenFiles(ctx context.Context) (map[string]pkg.JavaPomProperties, map[string]*parsedPomProject, error) {
+	properties, err := pomPropertiesByParentPath(ctx, j.entries, j.location, j.entries.glob(pomPropertiesGlob))
+	if err != nil {
+		return nil, nil, err
+	}
+	projects, err := pomProjectByParentPath(ctx, j.entries, j.location, j.entries.glob(pomXMLGlob))
+	return properties, projects, err
+}
 
+// discoverMainPackageFromPomInfo separates the archive's embedded Maven identity from bundled dependencies.
+func (j *archiveParser) discoverMainPackageFromPomInfo(ctx context.Context, manifest *pkg.JavaManifest,
+	properties map[string]pkg.JavaPomProperties, projects map[string]*parsedPomProject) (string, string, string, pkg.JavaPomProperties, *parsedPomProject) {
 	artifactsMap := j.buildArtifactsMap(properties)
 	pomProperties, parsedPom := j.findBestPomMatch(properties, projects, artifactsMap)
-
+	if pomProperties.ArtifactID == "" && strings.EqualFold(j.fileInfo.extension(), "jar") {
+		for parentPath, candidate := range sortedIter(properties) {
+			if !matchesManifestArtifact(manifest, candidate.GroupID, candidate.ArtifactID, candidate.Version) {
+				continue
+			}
+			if pomProperties.ArtifactID != "" {
+				// More than one embedded package fits the manifest, so keep them as auxiliary packages.
+				pomProperties, parsedPom = pkg.JavaPomProperties{}, nil
+				break
+			}
+			pomProperties, parsedPom = candidate, projects[parentPath]
+		}
+		if parsedPom == nil && pomProperties.ArtifactID == "" {
+			for _, candidate := range sortedIter(projects) {
+				id := j.maven.ResolveID(ctx, candidate.project)
+				if id.ArtifactID != "" && id.Version != "" && (id.ArtifactID == j.fileInfo.name || matchesManifestArtifact(manifest, id.GroupID, id.ArtifactID, id.Version)) {
+					parsedPom = candidate
+					break
+				}
+			}
+		}
+	}
 	parsedPom = j.handleSinglePomXML(properties, projects, parsedPom)
-
-	return j.resolveIdentity(ctx, pomProperties, parsedPom)
+	group, name, version, _ := j.resolveIdentity(ctx, pomProperties, parsedPom)
+	return group, name, version, pomProperties, parsedPom
 }
 
 func (j *archiveParser) buildArtifactsMap(properties map[string]pkg.JavaPomProperties) *strset.Set {
@@ -629,28 +702,10 @@ func artifactIDMatchesFilename(artifactID, fileName string, artifactsMap *strset
 	return strings.HasPrefix(artifactID, fileName) || strings.HasSuffix(fileName, artifactID)
 }
 
-// discoverPkgsFromAllMavenFiles parses Maven POM properties/xml for a given
-// parent package, returning all listed Java packages found for each pom
-// properties discovered and potentially updating the given parentPkg with new
-// data.
-func (j *archiveParser) discoverPkgsFromAllMavenFiles(ctx context.Context, parentPkg *pkg.Package) ([]pkg.Package, error) {
-	if parentPkg == nil {
-		return nil, nil
-	}
-
+// discoverAuxiliaryPackages reports embedded Maven components alongside the main archive.
+func (j *archiveParser) discoverAuxiliaryPackages(ctx context.Context, properties map[string]pkg.JavaPomProperties,
+	projects map[string]*parsedPomProject, parentPkg *pkg.Package) []pkg.Package {
 	var pkgs []pkg.Package
-
-	// pom.properties
-	properties, err := pomPropertiesByParentPath(ctx, j.entries, j.location, j.entries.glob(pomPropertiesGlob))
-	if err != nil {
-		return nil, err
-	}
-
-	// pom.xml
-	projects, err := pomProjectByParentPath(ctx, j.entries, j.location, j.entries.glob(pomXMLGlob))
-	if err != nil {
-		return nil, err
-	}
 
 	for parentPath, propertiesObj := range sortedIter(properties) {
 		var parsedPom *parsedPomProject
@@ -664,7 +719,7 @@ func (j *archiveParser) discoverPkgsFromAllMavenFiles(ctx context.Context, paren
 		}
 	}
 
-	return pkgs, nil
+	return pkgs
 }
 
 func getDigestsFromArchive(ctx context.Context, archivePath string) ([]file.Digest, error) {
@@ -992,6 +1047,22 @@ func newPackageFromMavenData(ctx context.Context, r *maven.Resolver, pomProperti
 		},
 	}
 
+	if parentMetadata, ok := parentPkg.Metadata.(pkg.JavaArchive); ok && parentMetadata.Identity != nil {
+		metadata := p.Metadata.(pkg.JavaArchive)
+		metadata.Identity = &pkg.JavaArchiveIdentity{
+			GroupID:        pomProperties.GroupID,
+			ArtifactSource: pomProperties.Path + "#artifactId",
+			VersionSources: []string{pomProperties.Path + "#version"},
+		}
+		if pomProperties.GroupID != "" {
+			metadata.Identity.GroupSource = pomProperties.Path + "#groupId"
+		} else if pkgPomProject != nil && pkgPomProject.GroupID != "" {
+			metadata.Identity.GroupID = pkgPomProject.GroupID
+			metadata.Identity.GroupSource = pkgPomProject.Path + "#groupId"
+		}
+		p.Metadata = metadata
+	}
+
 	if packageIdentitiesMatch(p, parentPkg) {
 		updateParentPackage(p, parentPkg)
 		return nil
@@ -1026,6 +1097,10 @@ func packageIdentitiesMatch(p pkg.Package, parentPkg *pkg.Package) bool {
 	// the virtual path matches...
 	if parentMetadata.VirtualPath == metadata.VirtualPath {
 		return true
+	}
+
+	if parentMetadata.Identity != nil {
+		return false
 	}
 
 	// the pom artifactId is the parent name
