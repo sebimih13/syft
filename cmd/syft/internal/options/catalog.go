@@ -227,6 +227,7 @@ func (cfg Catalog) ToPackagesConfig() pkgcataloging.Config {
 			WithUseNetwork(*multiLevelOption(false, enrichmentEnabled(cfg.Enrich, task.Java, task.Maven), cfg.Java.UseNetwork)).
 			WithMavenBaseURL(cfg.Java.MavenURL).
 			WithUseNetworkForArchiveValidation(cfg.Java.UseNetworkForArchiveValidation).
+			WithArchivePURLOverrides(cfg.Java.archivePURLOverrides).
 			WithMaxParentRecursiveDepth(cfg.Java.MaxParentRecursiveDepth).
 			WithResolveTransitiveDependencies(cfg.Java.ResolveTransitiveDependencies),
 	}
@@ -254,6 +255,9 @@ func (cfg *Catalog) AddFlags(flags clio.FlagSet) {
 
 	flags.StringArrayVarP(&cfg.Enrich, "enrich", "",
 		fmt.Sprintf("enable package data enrichment from local and online sources (options: %s)", strings.Join(publicisedEnrichmentOptions, ", ")))
+
+	flags.StringVarP(&cfg.Java.ArchivePURLOverridesPath, "java-archive-purl-overrides", "",
+		"load local SHA-256 to Maven PURL overrides from a JSON file")
 
 	flags.BoolVarP(&cfg.Java.UseNetworkForArchiveValidation, "java-archive-validation", "",
 		"verify Java archive coordinates against JAR bytes at the configured Maven repository")
@@ -294,7 +298,7 @@ func (cfg *Catalog) PostLoad() error {
 		return fmt.Errorf("cannot enable exclude-binary-overlap-by-ownership without enabling package-file-ownership-overlap")
 	}
 
-	return nil
+	return cfg.Java.loadArchivePURLOverrides()
 }
 
 func Flatten(commaSeparatedEntries []string) []string {

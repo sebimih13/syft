@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/anchore/packageurl-go"
 	"github.com/scylladb/go-set/strset"
 	"golang.org/x/exp/maps"
 
@@ -188,12 +189,13 @@ func (j *archiveParser) parse(ctx context.Context, parentPkg *pkg.Package) ([]pk
 	var mainPkg *pkg.Package
 	var auxPkgs []pkg.Package
 	_, weave := manifestAttribute(manifest, "Weave-Classes")
-	if !weave && (manifest != nil || strings.EqualFold(j.fileInfo.extension(), "jar")) {
+	overrideDigest, override := j.purlOverride()
+	if overrideDigest != "" || (!weave && (manifest != nil || strings.EqualFold(j.fileInfo.extension(), "jar"))) {
 		properties, projects, err := j.discoverMavenFiles(ctx)
 		if err != nil {
 			return nil, nil, err
 		}
-		mainPkgs := j.discoverMainPackages(ctx, manifest, properties, projects, parentPkg)
+		mainPkgs := j.discoverMainPackages(ctx, manifest, properties, projects, parentPkg, overrideDigest, override)
 		if len(mainPkgs) > 0 {
 			mainPkg = &mainPkgs[0]
 			auxPkgs = j.discoverAuxiliaryPackages(ctx, properties, projects, mainPkg)
@@ -298,7 +300,8 @@ func manifestAttribute(manifest *pkg.JavaManifest, name string) (string, bool) {
 }
 
 func (j *archiveParser) discoverMainPackages(ctx context.Context, manifest *pkg.JavaManifest,
-	properties map[string]pkg.JavaPomProperties, projects map[string]*parsedPomProject, parent *pkg.Package) []pkg.Package {
+	properties map[string]pkg.JavaPomProperties, projects map[string]*parsedPomProject, parent *pkg.Package,
+	overrideDigest string, override packageurl.PackageURL) []pkg.Package {
 	group, name, version, pomProperties, parsedPom := j.discoverMainPackageFromPomInfo(ctx, manifest, properties, projects)
 	var project *pkg.JavaPomProject
 	if parsedPom != nil {
@@ -307,7 +310,12 @@ func (j *archiveParser) discoverMainPackages(ctx context.Context, manifest *pkg.
 
 	var identity *pkg.JavaArchiveIdentity
 	var versions []archiveVersion
-	if strings.EqualFold(j.fileInfo.extension(), "jar") {
+	if overrideDigest != "" {
+		group, name = override.Namespace, override.Name
+		observed := j.fallbackArchiveVersions(ctx, manifest)
+		identity = archiveOverrideIdentity(group, overrideDigest, j.declaredBundleClassPath(parent), observed)
+		versions = []archiveVersion{{value: override.Version, sources: []string{archiveOverrideSource}}}
+	} else if strings.EqualFold(j.fileInfo.extension(), "jar") {
 		identity = &pkg.JavaArchiveIdentity{BundleClassPath: j.declaredBundleClassPath(parent)}
 		if group != "" {
 			identity.GroupID = group
@@ -371,7 +379,9 @@ func (j *archiveParser) discoverMainPackages(ctx context.Context, manifest *pkg.
 			if candidate == "" {
 				candidate = variant.GroupCandidate
 			}
-			variant.RepositoryValidation = j.cfg.archiveVerifier.verify(ctx, j.archiveDigests, candidate, name, v.value)
+			if overrideDigest == "" {
+				variant.RepositoryValidation = j.cfg.archiveVerifier.verify(ctx, j.archiveDigests, candidate, name, v.value)
+			}
 			if variant.RepositoryValidation == archiveMatch && variant.GroupID == "" {
 				variant.GroupID = candidate
 				variant.GroupSource = "Maven repository JAR bytes"
@@ -706,8 +716,16 @@ func artifactIDMatchesFilename(artifactID, fileName string, artifactsMap *strset
 func (j *archiveParser) discoverAuxiliaryPackages(ctx context.Context, properties map[string]pkg.JavaPomProperties,
 	projects map[string]*parsedPomProject, parentPkg *pkg.Package) []pkg.Package {
 	var pkgs []pkg.Package
+	var overriddenPOMPath string
+	if metadata, ok := parentPkg.Metadata.(pkg.JavaArchive); ok && metadata.Identity != nil &&
+		metadata.Identity.OverrideSHA256 != "" && metadata.PomProperties != nil {
+		overriddenPOMPath = metadata.PomProperties.Path
+	}
 
 	for parentPath, propertiesObj := range sortedIter(properties) {
+		if overriddenPOMPath != "" && propertiesObj.Path == overriddenPOMPath {
+			continue
+		}
 		var parsedPom *parsedPomProject
 		if proj, exists := projects[parentPath]; exists {
 			parsedPom = proj

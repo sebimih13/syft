@@ -22,7 +22,8 @@ type ArchiveCatalogerConfig struct {
 	// app-config: java.use-network-for-archive-validation
 	UseNetworkForArchiveValidation bool `yaml:"use-network-for-archive-validation" json:"use-network-for-archive-validation" mapstructure:"use-network-for-archive-validation"`
 
-	archiveVerifier *archiveVerifier
+	archiveVerifier      *archiveVerifier
+	archivePURLOverrides ArchivePURLOverrides
 
 	// UseMavenLocalRepository enables searching the local maven repository (`~/.m2/repository` by default) for parent POMs and other metadata.
 	// app-config: java.use-maven-local-repository
@@ -70,6 +71,12 @@ func (j ArchiveCatalogerConfig) WithUseNetwork(input bool) ArchiveCatalogerConfi
 
 func (j ArchiveCatalogerConfig) WithUseNetworkForArchiveValidation(input bool) ArchiveCatalogerConfig {
 	j.UseNetworkForArchiveValidation = input
+	return j
+}
+
+// WithArchivePURLOverrides applies trusted Maven coordinates to byte-identical JARs.
+func (j ArchiveCatalogerConfig) WithArchivePURLOverrides(input ArchivePURLOverrides) ArchiveCatalogerConfig {
+	j.archivePURLOverrides = input
 	return j
 }
 

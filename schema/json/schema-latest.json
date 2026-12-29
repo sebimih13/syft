@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "anchore.io/schema/syft/json/16.1.14/document",
+  "$id": "anchore.io/schema/syft/json/16.1.15/document",
   "$ref": "#/$defs/Document",
   "$defs": {
     "AlpmDbEntry": {
@@ -1917,12 +1917,40 @@
         "repositoryValidation": {
           "type": "string"
         },
+        "overrideSha256": {
+          "type": "string"
+        },
+        "observedVersions": {
+          "items": {
+            "$ref": "#/$defs/JavaArchiveVersionObservation"
+          },
+          "type": "array"
+        },
         "bundleClassPath": {
           "type": "string"
         }
       },
       "type": "object",
       "description": "JavaArchiveIdentity records coordinate evidence from a Java archive."
+    },
+    "JavaArchiveVersionObservation": {
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "sources": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object",
+      "required": [
+        "version",
+        "sources"
+      ],
+      "description": "JavaArchiveVersionObservation records a version seen in the archive when a digest override sets its identity."
     },
     "JavaJvmInstallation": {
       "properties": {

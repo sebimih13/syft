@@ -1,11 +1,18 @@
 package options
 
 import (
+	"fmt"
+	"os"
+
 	"github.com/anchore/clio"
+	"github.com/anchore/syft/internal"
 	"github.com/anchore/syft/syft/pkg/cataloger/java"
 )
 
 type javaConfig struct {
+	ArchivePURLOverridesPath string `yaml:"archive-purl-overrides" json:"archive-purl-overrides" mapstructure:"archive-purl-overrides"`
+	archivePURLOverrides     java.ArchivePURLOverrides
+
 	UseNetwork                     *bool  `yaml:"use-network" json:"use-network" mapstructure:"use-network"`
 	UseNetworkForArchiveValidation bool   `yaml:"use-network-for-archive-validation" json:"use-network-for-archive-validation" mapstructure:"use-network-for-archive-validation"`
 	UseMavenLocalRepository        *bool  `yaml:"use-maven-local-repository" json:"use-maven-local-repository" mapstructure:"use-maven-local-repository"`
@@ -33,6 +40,7 @@ var _ interface {
 } = (*javaConfig)(nil)
 
 func (o *javaConfig) DescribeFields(descriptions clio.FieldDescriptionSet) {
+	descriptions.Add(&o.ArchivePURLOverridesPath, `local JSON file mapping SHA-256 digests to canonical Maven PURLs for Java archives`)
 	descriptions.Add(&o.UseNetwork, `enables Syft to use the network to fetch version and license information for packages when
 a parent or imported pom file is not found in the local maven repository.
 the pom files are downloaded from the remote Maven repository at 'maven-url'`)
@@ -48,4 +56,21 @@ build, run 'mvn help:effective-pom' before performing the scan with syft.`)
 	descriptions.Add(&o.MavenLocalRepositoryDir, `override the default location of the local Maven repository. 
 the default is the subdirectory '.m2/repository' in your home directory`)
 	descriptions.Add(&o.ResolveTransitiveDependencies, `resolve transient dependencies such as those defined in a dependency's POM on Maven central`)
+}
+
+func (o *javaConfig) loadArchivePURLOverrides() error {
+	o.archivePURLOverrides = java.ArchivePURLOverrides{}
+	if o.ArchivePURLOverridesPath == "" {
+		return nil
+	}
+	f, err := os.Open(o.ArchivePURLOverridesPath)
+	if err != nil {
+		return fmt.Errorf("open Java archive PURL overrides: %w", err)
+	}
+	defer internal.CloseAndLogError(f, o.ArchivePURLOverridesPath)
+	o.archivePURLOverrides, err = java.ParseArchivePURLOverrides(f)
+	if err != nil {
+		return fmt.Errorf("read Java archive PURL overrides %q: %w", o.ArchivePURLOverridesPath, err)
+	}
+	return nil
 }
