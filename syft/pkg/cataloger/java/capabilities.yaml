@@ -16,6 +16,18 @@ configs: # AUTO-GENERATED - config structs and their fields
       - key: ArchiveValidationCache
         description: ArchiveValidationCache stores fingerprints between Maven validation scans.
         app_key: java.archive-validation-cache
+      - key: MavenCentralSearch
+        description: MavenCentralSearch enables group discovery through the Maven Central indexes.
+        app_key: java.maven-central-search
+      - key: MavenCentralSearchURL
+        description: MavenCentralSearchURL selects the primary Maven Central search endpoint base URL.
+        app_key: java.maven-central-search-url
+      - key: MavenCentralLegacySearchURL
+        description: MavenCentralLegacySearchURL selects the legacy Maven Central search endpoint base URL.
+        app_key: java.maven-central-legacy-search-url
+      - key: MavenCentralSearchCache
+        description: MavenCentralSearchCache stores Central search results between scans.
+        app_key: java.maven-central-search-cache
       - key: UseMavenLocalRepository
         description: UseMavenLocalRepository enables searching the local maven repository (`~/.m2/repository` by default) for parent POMs and other metadata.
         app_key: java.use-maven-local-repository

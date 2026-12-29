@@ -312,7 +312,12 @@ func (j *archiveParser) discoverMainPackages(ctx context.Context, manifest *pkg.
 
 	var verified verifiedManifestMaven
 	if overrideDigest == "" && (group == "" || name == "" || version == "") {
-		verified = j.verifyManifestMaven(ctx, manifest)
+		if j.cfg.UseNetworkForArchiveValidation {
+			verified = j.verifyManifestMaven(ctx, manifest)
+		}
+		if verified.match == "" {
+			verified = j.verifyCentralMaven(ctx, manifest, name, version)
+		}
 	}
 	var identity *pkg.JavaArchiveIdentity
 	var versions []archiveVersion
@@ -394,7 +399,7 @@ func (j *archiveParser) discoverMainPackages(ctx context.Context, manifest *pkg.
 			if candidate == "" {
 				candidate = variant.GroupCandidate
 			}
-			if overrideDigest == "" && verified.match == "" {
+			if overrideDigest == "" && verified.match == "" && j.cfg.UseNetworkForArchiveValidation {
 				variant.RepositoryValidation = j.cfg.archiveVerifier.verify(ctx, j.archiveDigests, candidate, name, v.value)
 			}
 			if variant.RepositoryValidation == archiveMatch && variant.GroupID == "" {

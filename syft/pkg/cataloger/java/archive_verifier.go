@@ -110,7 +110,7 @@ func (v *archiveVerifier) digest(ctx context.Context, requestURL string) reposit
 		return previous.(repositoryDigest)
 	}
 	if v.cache != nil {
-		v.repositoryFingerprint(ctx, requestURL)
+		v.repositoryFingerprint(ctx, requestURL, false)
 		if previous, ok := v.results.Load(requestURL); ok {
 			return previous.(repositoryDigest)
 		}

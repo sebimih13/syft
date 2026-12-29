@@ -228,6 +228,7 @@ func (cfg Catalog) ToPackagesConfig() pkgcataloging.Config {
 			WithMavenBaseURL(cfg.Java.MavenURL).
 			WithUseNetworkForArchiveValidation(cfg.Java.UseNetworkForArchiveValidation).
 			WithArchiveValidationCache(cfg.Java.ArchiveValidationCache).
+			WithMavenCentralSearch(cfg.Java.MavenCentralSearch, cfg.Java.MavenCentralSearchURL, cfg.Java.MavenCentralLegacySearchURL, cfg.Java.MavenCentralSearchCache).
 			WithArchivePURLOverrides(cfg.Java.archivePURLOverrides).
 			WithMaxParentRecursiveDepth(cfg.Java.MaxParentRecursiveDepth).
 			WithResolveTransitiveDependencies(cfg.Java.ResolveTransitiveDependencies),
@@ -262,6 +263,11 @@ func (cfg *Catalog) AddFlags(flags clio.FlagSet) {
 
 	flags.BoolVarP(&cfg.Java.UseNetworkForArchiveValidation, "java-archive-validation", "",
 		"resolve or verify Java archive coordinates at the configured Maven repository, including verified OSGi repacks")
+
+	flags.BoolVarP(&cfg.Java.MavenCentralSearch, "java-maven-central-search", "", "discover missing Maven groups through Central and verify candidate JARs at the configured Maven repository")
+	flags.StringVarP(&cfg.Java.MavenCentralSearchURL, "java-maven-central-search-url", "", "primary Maven Central Solr search base URL")
+	flags.StringVarP(&cfg.Java.MavenCentralLegacySearchURL, "java-maven-central-legacy-search-url", "", "legacy Maven Central Solr search base URL")
+	flags.StringVarP(&cfg.Java.MavenCentralSearchCache, "java-maven-central-search-cache", "", "read and update a JSON cache of Maven Central artifact/version group candidates")
 
 	flags.StringVarP(&cfg.Java.ArchiveValidationCache, "java-archive-validation-cache", "",
 		"read and update a JSON cache of Maven archive fingerprints")

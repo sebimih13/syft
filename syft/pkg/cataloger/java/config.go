@@ -25,6 +25,20 @@ type ArchiveCatalogerConfig struct {
 	// app-config: java.archive-validation-cache
 	ArchiveValidationCache string `yaml:"archive-validation-cache" json:"archive-validation-cache" mapstructure:"archive-validation-cache"`
 
+	// MavenCentralSearch enables group discovery through the Maven Central indexes.
+	// app-config: java.maven-central-search
+	MavenCentralSearch bool `yaml:"maven-central-search" json:"maven-central-search" mapstructure:"maven-central-search"`
+	// MavenCentralSearchURL selects the primary Maven Central search endpoint base URL.
+	// app-config: java.maven-central-search-url
+	MavenCentralSearchURL string `yaml:"maven-central-search-url" json:"maven-central-search-url" mapstructure:"maven-central-search-url"`
+	// MavenCentralLegacySearchURL selects the legacy Maven Central search endpoint base URL.
+	// app-config: java.maven-central-legacy-search-url
+	MavenCentralLegacySearchURL string `yaml:"maven-central-legacy-search-url" json:"maven-central-legacy-search-url" mapstructure:"maven-central-legacy-search-url"`
+	// MavenCentralSearchCache stores Central search results between scans.
+	// app-config: java.maven-central-search-cache
+	MavenCentralSearchCache string `yaml:"maven-central-search-cache" json:"maven-central-search-cache" mapstructure:"maven-central-search-cache"`
+
+	centralSearcher      *mavenCentralSearcher
 	archiveVerifier      *archiveVerifier
 	archivePURLOverrides ArchivePURLOverrides
 
@@ -58,6 +72,8 @@ func DefaultArchiveCatalogerConfig() ArchiveCatalogerConfig {
 			IncludeIndexedArchives:   search.IncludeIndexedArchives,
 			IncludeUnindexedArchives: search.IncludeUnindexedArchives,
 		},
+		MavenCentralSearchURL:         defaultCentralSearchURL,
+		MavenCentralLegacySearchURL:   defaultCentralLegacySearchURL,
 		UseNetwork:                    mavenCfg.UseNetwork,
 		UseMavenLocalRepository:       mavenCfg.UseLocalRepository,
 		MavenLocalRepositoryDir:       mavenCfg.LocalRepositoryDir,
@@ -79,6 +95,15 @@ func (j ArchiveCatalogerConfig) WithUseNetworkForArchiveValidation(input bool) A
 
 func (j ArchiveCatalogerConfig) WithArchiveValidationCache(path string) ArchiveCatalogerConfig {
 	j.ArchiveValidationCache = path
+	return j
+}
+
+// WithMavenCentralSearch sets opt-in group discovery, index URLs, and the optional JSON cache path.
+func (j ArchiveCatalogerConfig) WithMavenCentralSearch(enabled bool, url, legacyURL, cachePath string) ArchiveCatalogerConfig {
+	j.MavenCentralSearch = enabled
+	j.MavenCentralSearchURL = url
+	j.MavenCentralLegacySearchURL = legacyURL
+	j.MavenCentralSearchCache = cachePath
 	return j
 }
 

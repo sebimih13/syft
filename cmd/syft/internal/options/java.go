@@ -13,6 +13,10 @@ type javaConfig struct {
 	ArchivePURLOverridesPath string `yaml:"archive-purl-overrides" json:"archive-purl-overrides" mapstructure:"archive-purl-overrides"`
 	archivePURLOverrides     java.ArchivePURLOverrides
 
+	MavenCentralSearch             bool   `yaml:"maven-central-search" json:"maven-central-search" mapstructure:"maven-central-search"`
+	MavenCentralSearchURL          string `yaml:"maven-central-search-url" json:"maven-central-search-url" mapstructure:"maven-central-search-url"`
+	MavenCentralLegacySearchURL    string `yaml:"maven-central-legacy-search-url" json:"maven-central-legacy-search-url" mapstructure:"maven-central-legacy-search-url"`
+	MavenCentralSearchCache        string `yaml:"maven-central-search-cache" json:"maven-central-search-cache" mapstructure:"maven-central-search-cache"`
 	UseNetwork                     *bool  `yaml:"use-network" json:"use-network" mapstructure:"use-network"`
 	UseNetworkForArchiveValidation bool   `yaml:"use-network-for-archive-validation" json:"use-network-for-archive-validation" mapstructure:"use-network-for-archive-validation"`
 	ArchiveValidationCache         string `yaml:"archive-validation-cache" json:"archive-validation-cache" mapstructure:"archive-validation-cache"`
@@ -27,6 +31,8 @@ func defaultJavaConfig() javaConfig {
 	def := java.DefaultArchiveCatalogerConfig()
 
 	return javaConfig{
+		MavenCentralSearchURL:         def.MavenCentralSearchURL,
+		MavenCentralLegacySearchURL:   def.MavenCentralLegacySearchURL,
 		UseNetwork:                    nil, // this defaults to false, which is the API default
 		MaxParentRecursiveDepth:       def.MaxParentRecursiveDepth,
 		UseMavenLocalRepository:       nil, // this defaults to false, which is the API default
@@ -42,6 +48,10 @@ var _ interface {
 
 func (o *javaConfig) DescribeFields(descriptions clio.FieldDescriptionSet) {
 	descriptions.Add(&o.ArchivePURLOverridesPath, `local JSON file mapping JAR SHA-256 digests to canonical Maven PURLs, with optional OSGi repack provenance`)
+	descriptions.Add(&o.MavenCentralSearch, `discover missing Maven groups through Central and verify candidate JARs at 'maven-url'`)
+	descriptions.Add(&o.MavenCentralSearchURL, `primary Maven Central Solr search base URL`)
+	descriptions.Add(&o.MavenCentralLegacySearchURL, `legacy Maven Central Solr search base URL`)
+	descriptions.Add(&o.MavenCentralSearchCache, `read and update a JSON cache of Maven Central artifact/version group candidates`)
 	descriptions.Add(&o.UseNetwork, `enables Syft to use the network to fetch version and license information for packages when
 a parent or imported pom file is not found in the local maven repository.
 the pom files are downloaded from the remote Maven repository at 'maven-url'`)

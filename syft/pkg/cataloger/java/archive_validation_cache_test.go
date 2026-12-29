@@ -28,16 +28,16 @@ func TestArchiveValidationCacheReusesAndExtendsJSON(t *testing.T) {
 	otherVersion := server.URL + "/com/example/zulu/2/zulu-2.jar"
 
 	cold := newArchiveVerifier(cfg)
-	fingerprint := cold.repositoryFingerprint(t.Context(), zulu)
+	fingerprint := cold.repositoryFingerprint(t.Context(), zulu, false)
 	require.NotEmpty(t, fingerprint.SHA256)
 	require.EqualValues(t, 1, requests.Load())
 
 	warm := newArchiveVerifier(cfg)
-	require.Equal(t, fingerprint, warm.repositoryFingerprint(t.Context(), zulu))
+	require.Equal(t, fingerprint, warm.repositoryFingerprint(t.Context(), zulu, false))
 	require.Equal(t, fingerprint.SHA256, warm.digest(t.Context(), zulu).value)
 	require.EqualValues(t, 1, requests.Load())
-	require.Equal(t, fingerprint, warm.repositoryFingerprint(t.Context(), otherVersion))
-	require.Equal(t, fingerprint, cold.repositoryFingerprint(t.Context(), alpha))
+	require.Equal(t, fingerprint, warm.repositoryFingerprint(t.Context(), otherVersion, false))
+	require.Equal(t, fingerprint, cold.repositoryFingerprint(t.Context(), alpha, false))
 	require.EqualValues(t, 3, requests.Load())
 
 	content, err := os.ReadFile(file)
@@ -45,7 +45,7 @@ func TestArchiveValidationCacheReusesAndExtendsJSON(t *testing.T) {
 	require.Less(t, strings.Index(string(content), `"alpha":`), strings.Index(string(content), `"zulu":`))
 	fresh := newArchiveVerifier(cfg)
 	for _, repositoryURL := range []string{alpha, zulu, otherVersion} {
-		require.Equal(t, fingerprint, fresh.repositoryFingerprint(t.Context(), repositoryURL))
+		require.Equal(t, fingerprint, fresh.repositoryFingerprint(t.Context(), repositoryURL, false))
 	}
 	require.EqualValues(t, 3, requests.Load())
 }

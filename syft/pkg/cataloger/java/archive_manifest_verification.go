@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"hash"
 	"io"
 	"net/http"
 	"path"
@@ -25,6 +26,7 @@ const (
 	maxVerificationEntries       = 16384
 	maxManifestCandidates        = 8
 	archiveZIPEntriesEqual       = "zip-entries-equal"
+	archiveRhinoBuildTimeEqual   = "manifest-built-time-only"
 )
 
 var (
@@ -183,7 +185,7 @@ func (j *archiveParser) localFingerprint(ctx context.Context) archiveFingerprint
 
 func (v *archiveVerifier) verifyManifestCandidate(ctx context.Context, id maven.ID, local archiveFingerprint, osgi bool) string {
 	for _, requestURL := range v.repositoryURLs(id) {
-		remote := v.repositoryFingerprint(ctx, requestURL)
+		remote := v.repositoryFingerprint(ctx, requestURL, id.GroupID == "org.mozilla" && id.ArtifactID == "rhino-engine")
 		if remote.SHA256 == "" {
 			continue
 		}
@@ -194,16 +196,19 @@ func (v *archiveVerifier) verifyManifestCandidate(ctx context.Context, id maven.
 			return archiveZIPEntriesEqual
 		case osgi && local.HasPayload && remote.HasPayload && local.PayloadSHA256 == remote.PayloadSHA256:
 			return overrideOSGiRepack
+		case !osgi && id.GroupID == "org.mozilla" && id.ArtifactID == "rhino-engine" && local.HasPayload && remote.HasPayload &&
+			local.RhinoEngineEntriesV2SHA256 != "" && local.RhinoEngineEntriesV2SHA256 == remote.RhinoEngineEntriesV2SHA256:
+			return archiveRhinoBuildTimeEqual
 		}
 	}
 	return ""
 }
 
-func (v *archiveVerifier) repositoryFingerprint(ctx context.Context, url string) archiveFingerprint {
+func (v *archiveVerifier) repositoryFingerprint(ctx context.Context, url string, requireRhinoEngineV2 bool) archiveFingerprint {
 	if cached, ok := v.fingerprints.Load(url); ok {
 		return cached.(archiveFingerprint)
 	}
-	if fingerprint, ok := v.cache.get(url); ok {
+	if fingerprint, ok := v.cache.get(url); ok && (!requireRhinoEngineV2 || fingerprint.RhinoEngineEntriesV2SHA256 != "") {
 		v.fingerprints.Store(url, fingerprint)
 		v.results.Store(url, repositoryDigest{value: fingerprint.SHA256})
 		return fingerprint
@@ -230,10 +235,11 @@ func (v *archiveVerifier) repositoryFingerprint(ctx context.Context, url string)
 }
 
 type archiveFingerprint struct {
-	SHA256        string `json:"sha256"`
-	EntriesSHA256 string `json:"entriesSha256"`
-	PayloadSHA256 string `json:"payloadSha256"`
-	HasPayload    bool   `json:"hasPayload"`
+	SHA256                     string `json:"sha256"`
+	EntriesSHA256              string `json:"entriesSha256"`
+	PayloadSHA256              string `json:"payloadSha256"`
+	RhinoEngineEntriesV2SHA256 string `json:"rhinoEngineEntriesV2Sha256,omitempty"`
+	HasPayload                 bool   `json:"hasPayload"`
 }
 
 func fingerprintArchive(ctx context.Context, r io.Reader) archiveFingerprint {
@@ -246,7 +252,8 @@ func fingerprintArchive(ctx context.Context, r io.Reader) archiveFingerprint {
 		return archiveFingerprint{}
 	}
 	slices.SortFunc(z.File, func(a, b *zip.File) int { return strings.Compare(a.Name, b.Name) })
-	all, payload := sha256.New(), sha256.New()
+	all, payload, rhinoEngine := sha256.New(), sha256.New(), sha256.New()
+	var normalizedRhinoManifest bool
 	var fingerprint archiveFingerprint
 	var expanded uint64
 	for i, entry := range z.File {
@@ -263,22 +270,28 @@ func fingerprintArchive(ctx context.Context, r io.Reader) archiveFingerprint {
 			return archiveFingerprint{}
 		}
 		expanded += entry.UncompressedSize64
-		digest, ok := verificationEntryDigest(entry)
+		digest, rhinoDigest, ok := verificationEntryDigest(entry)
 		if !ok {
 			return archiveFingerprint{}
 		}
-		// The separator cannot occur in a valid name, and entry digests have a fixed width.
-		_, _ = io.WriteString(all, entry.Name+"\x00")
-		_, _ = all.Write(digest)
+		writeVerificationEntry(all, entry.Name, digest)
+		if rhinoDigest != nil {
+			normalizedRhinoManifest = true
+			writeVerificationEntry(rhinoEngine, entry.Name, rhinoDigest)
+		} else {
+			writeVerificationEntry(rhinoEngine, entry.Name, digest)
+		}
 		if !strings.EqualFold(entry.Name, "META-INF/MANIFEST.MF") && !archiveSigningEntry.MatchString(entry.Name) {
-			_, _ = io.WriteString(payload, entry.Name+"\x00")
-			_, _ = payload.Write(digest)
+			writeVerificationEntry(payload, entry.Name, digest)
 			fingerprint.HasPayload = true
 		}
 	}
 	fingerprint.SHA256 = fmt.Sprintf("%x", sha256.Sum256(data))
 	fingerprint.EntriesSHA256 = fmt.Sprintf("%x", all.Sum(nil))
 	fingerprint.PayloadSHA256 = fmt.Sprintf("%x", payload.Sum(nil))
+	if normalizedRhinoManifest {
+		fingerprint.RhinoEngineEntriesV2SHA256 = fmt.Sprintf("%x", rhinoEngine.Sum(nil))
+	}
 	return fingerprint
 }
 
@@ -324,13 +337,81 @@ func safeVerificationEntry(name string) bool {
 		!strings.HasPrefix(trimmed, "../") && !strings.ContainsAny(trimmed, "\\\x00") && path.Clean(trimmed) == trimmed
 }
 
-func verificationEntryDigest(entry *zip.File) ([]byte, bool) {
+func writeVerificationEntry(h hash.Hash, name string, digest []byte) {
+	// The separator cannot occur in a valid name, and entry digests have a fixed width.
+	_, _ = io.WriteString(h, name+"\x00")
+	_, _ = h.Write(digest)
+}
+
+func verificationEntryDigest(entry *zip.File) ([]byte, []byte, bool) {
 	r, err := entry.Open()
 	if err != nil {
-		return nil, false
+		return nil, nil, false
 	}
 	defer internal.CloseAndLogError(r, entry.Name)
+	limited := io.LimitReader(r, int64(entry.UncompressedSize64)+1)
+	if entry.Name == "META-INF/MANIFEST.MF" && entry.UncompressedSize64 < 64<<10 {
+		data, err := io.ReadAll(limited)
+		digest := sha256.Sum256(data)
+		return digest[:], rhinoEngineManifestDigest(data), err == nil && uint64(len(data)) == entry.UncompressedSize64
+	}
 	h := sha256.New()
-	size, err := io.Copy(h, io.LimitReader(r, int64(entry.UncompressedSize64)+1))
-	return h.Sum(nil), err == nil && uint64(size) == entry.UncompressedSize64
+	size, err := io.Copy(h, limited)
+	return h.Sum(nil), nil, err == nil && uint64(size) == entry.UncompressedSize64
+}
+
+// Compare Rhino ScriptEngine main headers in any order, omitting only Built-Time.
+// Continuations remain attached to their header and named section bytes stay unchanged.
+func rhinoEngineManifestDigest(data []byte) []byte {
+	type header struct {
+		key   string
+		lines [][]byte
+	}
+	lines := bytes.SplitAfter(data, []byte{'\n'})
+	var headers []header
+	seen := make(map[string]bool)
+	title, mainEnd := false, -1
+	for i, line := range lines {
+		value := bytes.TrimRight(line, "\r\n")
+		if len(value) == 0 {
+			mainEnd = i
+			break
+		}
+		if value[0] == ' ' {
+			if len(headers) == 0 || headers[len(headers)-1].key == "built-time" {
+				return nil
+			}
+			last := &headers[len(headers)-1]
+			last.lines = append(last.lines, line)
+			continue
+		}
+		key, value, ok := bytes.Cut(value, []byte(": "))
+		name := strings.ToLower(string(key))
+		if !ok || name == "" || seen[name] {
+			return nil
+		}
+		seen[name] = true
+		header := header{key: name, lines: [][]byte{line}}
+		headers = append(headers, header)
+		if name == "implementation-title" {
+			title = bytes.Equal(value, []byte("Mozilla Rhino ScriptEngine"))
+		}
+	}
+	if !title || !seen["built-time"] || mainEnd < 0 {
+		return nil
+	}
+	slices.SortFunc(headers, func(a, b header) int { return strings.Compare(a.key, b.key) })
+	h := sha256.New()
+	for _, header := range headers {
+		if header.key == "built-time" {
+			continue
+		}
+		for _, line := range header.lines {
+			_, _ = h.Write(line)
+		}
+	}
+	for _, line := range lines[mainEnd:] {
+		_, _ = h.Write(line)
+	}
+	return h.Sum(nil)
 }

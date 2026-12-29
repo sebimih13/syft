@@ -38,8 +38,12 @@ func newArchiveValidationCache(file string) *archiveValidationCache {
 }
 
 func readArchiveValidationCache(file string) (archiveValidationEntries, error) {
+	return readMavenJSONCache[archiveFingerprint](file)
+}
+
+func readMavenJSONCache[T any](file string) (map[string]map[string]T, error) {
 	data, err := os.ReadFile(file)
-	entries := make(archiveValidationEntries)
+	entries := make(map[string]map[string]T)
 	if errors.Is(err, os.ErrNotExist) {
 		return entries, nil
 	}
@@ -72,7 +76,8 @@ func (c *archiveValidationCache) get(repositoryURL string) (archiveFingerprint, 
 	defer c.mu.Unlock()
 	entry := c.entries[artifact][repositoryURL]
 	wholeFileOnly := !entry.HasPayload && entry.EntriesSHA256 == "" && entry.PayloadSHA256 == ""
-	validZIP := validCacheDigest(entry.EntriesSHA256) && validCacheDigest(entry.PayloadSHA256)
+	validZIP := validCacheDigest(entry.EntriesSHA256) && validCacheDigest(entry.PayloadSHA256) &&
+		(entry.RhinoEngineEntriesV2SHA256 == "" || validCacheDigest(entry.RhinoEngineEntriesV2SHA256))
 	valid := artifact != "" && validCacheDigest(entry.SHA256) && (wholeFileOnly || validZIP)
 	return entry, valid
 }
@@ -99,8 +104,16 @@ func (c *archiveValidationCache) put(ctx context.Context, repositoryURL string, 
 }
 
 func (c *archiveValidationCache) write(ctx context.Context, artifact, repositoryURL string, entry archiveFingerprint) error {
+	entries, err := updateMavenJSONCache(ctx, c.file, artifact, repositoryURL, entry)
+	if err == nil {
+		c.entries = entries
+	}
+	return err
+}
+
+func updateMavenJSONCache[T any](ctx context.Context, file, artifact, key string, entry T) (map[string]map[string]T, error) {
 	// shortcut: a hard-killed writer can leave a lock directory; remove it only when no scan is using the cache.
-	lock := c.file + ".lock"
+	lock := file + ".lock"
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	for {
@@ -109,41 +122,40 @@ func (c *archiveValidationCache) write(ctx context.Context, artifact, repository
 			break
 		}
 		if !errors.Is(err, os.ErrExist) {
-			return err
+			return nil, err
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("cache lock %q: %w", lock, ctx.Err())
+			return nil, fmt.Errorf("cache lock %q: %w", lock, ctx.Err())
 		case <-time.After(25 * time.Millisecond):
 		}
 	}
 	defer os.Remove(lock)
 
 	// Merge additions from other scans before atomically replacing the JSON.
-	entries, err := readArchiveValidationCache(c.file)
+	entries, err := readMavenJSONCache[T](file)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if entries[artifact] == nil {
-		entries[artifact] = make(map[string]archiveFingerprint)
+		entries[artifact] = make(map[string]T)
 	}
-	entries[artifact][repositoryURL] = entry
+	entries[artifact][key] = entry
 	data, err := json.MarshalIndent(entries, "", "  ")
 	if err != nil {
-		return err
+		return nil, err
 	}
-	temp, err := os.CreateTemp(filepath.Dir(c.file), ".maven-cache-*")
+	temp, err := os.CreateTemp(filepath.Dir(file), ".maven-cache-*")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer os.Remove(temp.Name())
 	_, writeErr := temp.Write(append(data, '\n'))
 	if err := errors.Join(writeErr, temp.Close()); err != nil {
-		return err
+		return nil, err
 	}
-	if err := os.Rename(temp.Name(), c.file); err != nil {
-		return err
+	if err := os.Rename(temp.Name(), file); err != nil {
+		return nil, err
 	}
-	c.entries = entries
-	return nil
+	return entries, nil
 }
