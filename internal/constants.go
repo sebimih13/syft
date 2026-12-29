@@ -3,7 +3,7 @@ package internal
 const (
 	// JSONSchemaVersion is the current schema version output by the JSON encoder
 	// This is roughly following the "SchemaVer" guidelines for versioning the JSON schema. Please see schema/json/README.md for details on how to increment.
-	JSONSchemaVersion = "16.1.15"
+	JSONSchemaVersion = "16.1.16"
 
 	// Changelog
 	// 16.1.0 - reformulated the python pdm fields (added "URL" and removed the unused "path" field).
@@ -22,4 +22,5 @@ const (
 	// 16.1.13 - add executable identifiers (ELF GNU and Go build IDs)
 	// 16.1.14 - add optional Java archive coordinate provenance
 	// 16.1.15 - add Java archive SHA-256 override provenance and observed versions
+	// 16.1.16 - add Java archive override match type and original OSGi bundle identity
 )

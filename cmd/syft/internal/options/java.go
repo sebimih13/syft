@@ -40,7 +40,7 @@ var _ interface {
 } = (*javaConfig)(nil)
 
 func (o *javaConfig) DescribeFields(descriptions clio.FieldDescriptionSet) {
-	descriptions.Add(&o.ArchivePURLOverridesPath, `local JSON file mapping SHA-256 digests to canonical Maven PURLs for Java archives`)
+	descriptions.Add(&o.ArchivePURLOverridesPath, `local JSON file mapping JAR SHA-256 digests to canonical Maven PURLs, with optional OSGi repack provenance`)
 	descriptions.Add(&o.UseNetwork, `enables Syft to use the network to fetch version and license information for packages when
 a parent or imported pom file is not found in the local maven repository.
 the pom files are downloaded from the remote Maven repository at 'maven-url'`)

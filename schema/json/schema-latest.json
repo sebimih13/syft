@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "anchore.io/schema/syft/json/16.1.15/document",
+  "$id": "anchore.io/schema/syft/json/16.1.16/document",
   "$ref": "#/$defs/Document",
   "$defs": {
     "AlpmDbEntry": {
@@ -1918,6 +1918,15 @@
           "type": "string"
         },
         "overrideSha256": {
+          "type": "string"
+        },
+        "overrideMatchType": {
+          "type": "string"
+        },
+        "originalBundleSymbolicName": {
+          "type": "string"
+        },
+        "originalBundleVersion": {
           "type": "string"
         },
         "observedVersions": {

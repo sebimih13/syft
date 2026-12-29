@@ -22,6 +22,9 @@ func TestParseArchivePURLOverrides(t *testing.T) {
 		fmt.Sprintf(`{%q:"pkg:maven/org/example/artifact@1"}`, digest),
 		fmt.Sprintf(`{%q:"pkg:maven/org.example/artifact@1?classifier=sources"}`, digest),
 		fmt.Sprintf(`{%q:%q,%q:%q}`, digest, canonical, strings.ToUpper(digest), canonical),
+		fmt.Sprintf(`{%q:{"purl":%q,"matchType":"unknown"}}`, digest, canonical),
+		fmt.Sprintf(`{%q:{"purl":%q}}`, digest, canonical),
+		fmt.Sprintf(`{%q:{"purl":%q,"matchType":"osgi-repack","wrongField":"unexpected"}}`, digest, canonical),
 		fmt.Sprintf(`{%q:%q} true`, digest, canonical),
 	} {
 		_, err := ParseArchivePURLOverrides(strings.NewReader(input))
@@ -30,7 +33,13 @@ func TestParseArchivePURLOverrides(t *testing.T) {
 	overrides, err := ParseArchivePURLOverrides(strings.NewReader(fmt.Sprintf(`{%q:%q}`, strings.ToUpper(digest), canonical)))
 	require.NoError(t, err)
 	p := overrides.byDigest[digest]
-	assert.Equal(t, canonical, p.ToString())
+	assert.Equal(t, canonical, p.purl.ToString())
+	assert.Equal(t, overrideExact, p.matchType)
+	overrides, err = ParseArchivePURLOverrides(strings.NewReader(fmt.Sprintf(`{%q:{"purl":%q,"matchType":"osgi-repack"}}`, digest, canonical)))
+	require.NoError(t, err)
+	p = overrides.byDigest[digest]
+	assert.Equal(t, canonical, p.purl.ToString())
+	assert.Equal(t, overrideOSGiRepack, p.matchType)
 }
 
 func TestArchivePURLOverrideReplacesMainIdentityAndKeepsEvidence(t *testing.T) {
@@ -55,6 +64,7 @@ func TestArchivePURLOverrideReplacesMainIdentityAndKeepsEvidence(t *testing.T) {
 	identity := metadata.Identity
 	assert.Equal(t, "org.example", identity.GroupID)
 	assert.Equal(t, digest, identity.OverrideSHA256)
+	assert.Equal(t, overrideExact, identity.OverrideMatchType)
 	assert.Equal(t, archiveOverrideSource, identity.GroupSource)
 	assert.Equal(t, archiveOverrideSource, identity.ArtifactSource)
 	assert.Equal(t, []string{archiveOverrideSource}, identity.VersionSources)

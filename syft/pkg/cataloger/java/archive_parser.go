@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/anchore/packageurl-go"
 	"github.com/scylladb/go-set/strset"
 	"golang.org/x/exp/maps"
 
@@ -301,7 +300,7 @@ func manifestAttribute(manifest *pkg.JavaManifest, name string) (string, bool) {
 
 func (j *archiveParser) discoverMainPackages(ctx context.Context, manifest *pkg.JavaManifest,
 	properties map[string]pkg.JavaPomProperties, projects map[string]*parsedPomProject, parent *pkg.Package,
-	overrideDigest string, override packageurl.PackageURL) []pkg.Package {
+	overrideDigest string, override archivePURLOverride) []pkg.Package {
 	group, name, version, pomProperties, parsedPom := j.discoverMainPackageFromPomInfo(ctx, manifest, properties, projects)
 	var project *pkg.JavaPomProject
 	if parsedPom != nil {
@@ -311,10 +310,10 @@ func (j *archiveParser) discoverMainPackages(ctx context.Context, manifest *pkg.
 	var identity *pkg.JavaArchiveIdentity
 	var versions []archiveVersion
 	if overrideDigest != "" {
-		group, name = override.Namespace, override.Name
+		group, name = override.purl.Namespace, override.purl.Name
 		observed := j.fallbackArchiveVersions(ctx, manifest)
-		identity = archiveOverrideIdentity(group, overrideDigest, j.declaredBundleClassPath(parent), observed)
-		versions = []archiveVersion{{value: override.Version, sources: []string{archiveOverrideSource}}}
+		identity = archiveOverrideIdentity(override, overrideDigest, j.declaredBundleClassPath(parent), manifest, observed)
+		versions = []archiveVersion{{value: override.purl.Version, sources: []string{archiveOverrideSource}}}
 	} else if strings.EqualFold(j.fileInfo.extension(), "jar") {
 		identity = &pkg.JavaArchiveIdentity{BundleClassPath: j.declaredBundleClassPath(parent)}
 		if group != "" {

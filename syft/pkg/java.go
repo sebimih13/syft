@@ -123,16 +123,19 @@ type JavaArchive struct {
 
 // JavaArchiveIdentity records coordinate evidence from a Java archive.
 type JavaArchiveIdentity struct {
-	GroupID              string                          `json:"groupId,omitempty" cyclonedx:"groupID"`
-	GroupSource          string                          `json:"groupSource,omitempty" cyclonedx:"groupSource"`
-	GroupCandidate       string                          `json:"groupCandidate,omitempty" cyclonedx:"groupCandidate"`
-	GroupCandidateSource string                          `json:"groupCandidateSource,omitempty" cyclonedx:"groupCandidateSource"`
-	ArtifactSource       string                          `json:"artifactSource,omitempty" cyclonedx:"artifactSource"`
-	VersionSources       []string                        `json:"versionSources,omitempty" cyclonedx:"versionSources"`
-	RepositoryValidation string                          `json:"repositoryValidation,omitempty" cyclonedx:"repositoryValidation"`
-	OverrideSHA256       string                          `json:"overrideSha256,omitempty" cyclonedx:"overrideSha256"`
-	ObservedVersions     []JavaArchiveVersionObservation `json:"observedVersions,omitempty" cyclonedx:"observedVersions"`
-	BundleClassPath      string                          `json:"bundleClassPath,omitempty" cyclonedx:"bundleClassPath"`
+	GroupID                    string                          `json:"groupId,omitempty" cyclonedx:"groupID"`
+	GroupSource                string                          `json:"groupSource,omitempty" cyclonedx:"groupSource"`
+	GroupCandidate             string                          `json:"groupCandidate,omitempty" cyclonedx:"groupCandidate"`
+	GroupCandidateSource       string                          `json:"groupCandidateSource,omitempty" cyclonedx:"groupCandidateSource"`
+	ArtifactSource             string                          `json:"artifactSource,omitempty" cyclonedx:"artifactSource"`
+	VersionSources             []string                        `json:"versionSources,omitempty" cyclonedx:"versionSources"`
+	RepositoryValidation       string                          `json:"repositoryValidation,omitempty" cyclonedx:"repositoryValidation"`
+	OverrideSHA256             string                          `json:"overrideSha256,omitempty" cyclonedx:"overrideSha256"`
+	OverrideMatchType          string                          `json:"overrideMatchType,omitempty" cyclonedx:"overrideMatchType"`
+	OriginalBundleSymbolicName string                          `json:"originalBundleSymbolicName,omitempty" cyclonedx:"originalBundleSymbolicName"`
+	OriginalBundleVersion      string                          `json:"originalBundleVersion,omitempty" cyclonedx:"originalBundleVersion"`
+	ObservedVersions           []JavaArchiveVersionObservation `json:"observedVersions,omitempty" cyclonedx:"observedVersions"`
+	BundleClassPath            string                          `json:"bundleClassPath,omitempty" cyclonedx:"bundleClassPath"`
 }
 
 // JavaArchiveVersionObservation records a version seen in the archive when a digest override sets its identity.
