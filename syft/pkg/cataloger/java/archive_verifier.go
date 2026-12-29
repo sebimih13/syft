@@ -30,6 +30,7 @@ type archiveVerifier struct {
 	client       http.Client
 	results      sync.Map
 	fingerprints sync.Map
+	cache        *archiveValidationCache
 }
 
 type repositoryDigest struct {
@@ -43,6 +44,7 @@ func newArchiveVerifier(cfg ArchiveCatalogerConfig) *archiveVerifier {
 	return &archiveVerifier{
 		repositories: cfg.mavenConfig().Repositories,
 		client:       http.Client{Timeout: 4 * time.Second},
+		cache:        newArchiveValidationCache(cfg.ArchiveValidationCache),
 	}
 }
 
@@ -107,9 +109,18 @@ func (v *archiveVerifier) digest(ctx context.Context, requestURL string) reposit
 	if previous, ok := v.results.Load(requestURL); ok {
 		return previous.(repositoryDigest)
 	}
+	if v.cache != nil {
+		v.repositoryFingerprint(ctx, requestURL)
+		if previous, ok := v.results.Load(requestURL); ok {
+			return previous.(repositoryDigest)
+		}
+	}
 	result := v.fetchDigest(ctx, requestURL)
 	if result.status != archiveUnavailable {
 		v.results.Store(requestURL, result)
+	}
+	if result.value != "" {
+		v.cache.put(ctx, requestURL, archiveFingerprint{SHA256: result.value})
 	}
 	return result
 }

@@ -13,6 +13,9 @@ configs: # AUTO-GENERATED - config structs and their fields
       - key: UseNetworkForArchiveValidation
         description: UseNetworkForArchiveValidation verifies candidate archive coordinates against JAR bytes at MavenBaseURL.
         app_key: java.use-network-for-archive-validation
+      - key: ArchiveValidationCache
+        description: ArchiveValidationCache stores fingerprints between Maven validation scans.
+        app_key: java.archive-validation-cache
       - key: UseMavenLocalRepository
         description: UseMavenLocalRepository enables searching the local maven repository (`~/.m2/repository` by default) for parent POMs and other metadata.
         app_key: java.use-maven-local-repository

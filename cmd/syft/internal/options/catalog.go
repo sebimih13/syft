@@ -227,6 +227,7 @@ func (cfg Catalog) ToPackagesConfig() pkgcataloging.Config {
 			WithUseNetwork(*multiLevelOption(false, enrichmentEnabled(cfg.Enrich, task.Java, task.Maven), cfg.Java.UseNetwork)).
 			WithMavenBaseURL(cfg.Java.MavenURL).
 			WithUseNetworkForArchiveValidation(cfg.Java.UseNetworkForArchiveValidation).
+			WithArchiveValidationCache(cfg.Java.ArchiveValidationCache).
 			WithArchivePURLOverrides(cfg.Java.archivePURLOverrides).
 			WithMaxParentRecursiveDepth(cfg.Java.MaxParentRecursiveDepth).
 			WithResolveTransitiveDependencies(cfg.Java.ResolveTransitiveDependencies),
@@ -261,6 +262,9 @@ func (cfg *Catalog) AddFlags(flags clio.FlagSet) {
 
 	flags.BoolVarP(&cfg.Java.UseNetworkForArchiveValidation, "java-archive-validation", "",
 		"resolve or verify Java archive coordinates at the configured Maven repository, including verified OSGi repacks")
+
+	flags.StringVarP(&cfg.Java.ArchiveValidationCache, "java-archive-validation-cache", "",
+		"read and update a JSON cache of Maven archive fingerprints")
 
 	flags.StringVarP(&cfg.Source.Name, "source-name", "",
 		"set the name of the target being analyzed")

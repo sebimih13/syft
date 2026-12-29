@@ -21,6 +21,9 @@ type ArchiveCatalogerConfig struct {
 	// UseNetworkForArchiveValidation verifies candidate archive coordinates against JAR bytes at MavenBaseURL.
 	// app-config: java.use-network-for-archive-validation
 	UseNetworkForArchiveValidation bool `yaml:"use-network-for-archive-validation" json:"use-network-for-archive-validation" mapstructure:"use-network-for-archive-validation"`
+	// ArchiveValidationCache stores fingerprints between Maven validation scans.
+	// app-config: java.archive-validation-cache
+	ArchiveValidationCache string `yaml:"archive-validation-cache" json:"archive-validation-cache" mapstructure:"archive-validation-cache"`
 
 	archiveVerifier      *archiveVerifier
 	archivePURLOverrides ArchivePURLOverrides
@@ -71,6 +74,11 @@ func (j ArchiveCatalogerConfig) WithUseNetwork(input bool) ArchiveCatalogerConfi
 
 func (j ArchiveCatalogerConfig) WithUseNetworkForArchiveValidation(input bool) ArchiveCatalogerConfig {
 	j.UseNetworkForArchiveValidation = input
+	return j
+}
+
+func (j ArchiveCatalogerConfig) WithArchiveValidationCache(path string) ArchiveCatalogerConfig {
+	j.ArchiveValidationCache = path
 	return j
 }
 

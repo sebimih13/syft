@@ -15,6 +15,7 @@ type javaConfig struct {
 
 	UseNetwork                     *bool  `yaml:"use-network" json:"use-network" mapstructure:"use-network"`
 	UseNetworkForArchiveValidation bool   `yaml:"use-network-for-archive-validation" json:"use-network-for-archive-validation" mapstructure:"use-network-for-archive-validation"`
+	ArchiveValidationCache         string `yaml:"archive-validation-cache" json:"archive-validation-cache" mapstructure:"archive-validation-cache"`
 	UseMavenLocalRepository        *bool  `yaml:"use-maven-local-repository" json:"use-maven-local-repository" mapstructure:"use-maven-local-repository"`
 	MavenLocalRepositoryDir        string `yaml:"maven-local-repository-dir" json:"maven-local-repository-dir" mapstructure:"maven-local-repository-dir"`
 	MavenURL                       string `yaml:"maven-url" json:"maven-url" mapstructure:"maven-url"`
@@ -45,6 +46,7 @@ func (o *javaConfig) DescribeFields(descriptions clio.FieldDescriptionSet) {
 a parent or imported pom file is not found in the local maven repository.
 the pom files are downloaded from the remote Maven repository at 'maven-url'`)
 	descriptions.Add(&o.UseNetworkForArchiveValidation, `resolve or verify Java archive coordinates at 'maven-url' by comparing JAR bytes or OSGi repack contents`)
+	descriptions.Add(&o.ArchiveValidationCache, `read and update a JSON cache of Maven archive fingerprints when archive validation is enabled`)
 	descriptions.Add(&o.MavenURL, `maven repository to use, defaults to Maven central`)
 	descriptions.Add(&o.MaxParentRecursiveDepth, `depth to recursively resolve parent POMs, no limit if <= 0`)
 	descriptions.Add(&o.UseMavenLocalRepository, `use the local Maven repository to retrieve pom files. When Maven is installed and was previously used

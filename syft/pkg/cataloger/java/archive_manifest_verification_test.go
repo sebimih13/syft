@@ -131,5 +131,5 @@ func TestVerificationFingerprintRejectsDuplicateEntries(t *testing.T) {
 		require.NoError(t, err)
 	}
 	require.NoError(t, writer.Close())
-	assert.Empty(t, fingerprintArchive(t.Context(), bytes.NewReader(data.Bytes())).digest)
+	assert.Empty(t, fingerprintArchive(t.Context(), bytes.NewReader(data.Bytes())).SHA256)
 }

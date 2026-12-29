@@ -145,7 +145,7 @@ func (j *archiveParser) verifyManifestMaven(ctx context.Context, manifest *pkg.J
 		return verifiedManifestMaven{}
 	}
 	local := j.localFingerprint(ctx)
-	if local.digest == "" {
+	if local.SHA256 == "" {
 		return verifiedManifestMaven{}
 	}
 	var result verifiedManifestMaven
@@ -174,7 +174,7 @@ func (j *archiveParser) localFingerprint(ctx context.Context) archiveFingerprint
 	defer internal.CloseAndLogError(reader, j.virtualPath())
 	fingerprint := fingerprintArchive(ctx, reader)
 	for _, d := range j.archiveDigests {
-		if d.Algorithm == "sha256" && d.Value == fingerprint.digest {
+		if d.Algorithm == "sha256" && d.Value == fingerprint.SHA256 {
 			return fingerprint
 		}
 	}
@@ -184,15 +184,15 @@ func (j *archiveParser) localFingerprint(ctx context.Context) archiveFingerprint
 func (v *archiveVerifier) verifyManifestCandidate(ctx context.Context, id maven.ID, local archiveFingerprint, osgi bool) string {
 	for _, requestURL := range v.repositoryURLs(id) {
 		remote := v.repositoryFingerprint(ctx, requestURL)
-		if remote.digest == "" {
+		if remote.SHA256 == "" {
 			continue
 		}
 		switch {
-		case local.digest == remote.digest:
+		case local.SHA256 == remote.SHA256:
 			return archiveMatch
-		case local.hasPayload && local.entries == remote.entries:
+		case local.HasPayload && remote.HasPayload && local.EntriesSHA256 == remote.EntriesSHA256:
 			return archiveZIPEntriesEqual
-		case osgi && local.hasPayload && local.payload == remote.payload:
+		case osgi && local.HasPayload && remote.HasPayload && local.PayloadSHA256 == remote.PayloadSHA256:
 			return overrideOSGiRepack
 		}
 	}
@@ -202,6 +202,11 @@ func (v *archiveVerifier) verifyManifestCandidate(ctx context.Context, id maven.
 func (v *archiveVerifier) repositoryFingerprint(ctx context.Context, url string) archiveFingerprint {
 	if cached, ok := v.fingerprints.Load(url); ok {
 		return cached.(archiveFingerprint)
+	}
+	if fingerprint, ok := v.cache.get(url); ok {
+		v.fingerprints.Store(url, fingerprint)
+		v.results.Store(url, repositoryDigest{value: fingerprint.SHA256})
+		return fingerprint
 	}
 	resp, err := v.get(ctx, url)
 	if err != nil {
@@ -216,18 +221,19 @@ func (v *archiveVerifier) repositoryFingerprint(ctx context.Context, url string)
 		return archiveFingerprint{}
 	}
 	fingerprint := fingerprintArchive(ctx, resp.Body)
-	if fingerprint.digest != "" {
+	if fingerprint.SHA256 != "" {
 		v.fingerprints.Store(url, fingerprint)
-		v.results.Store(url, repositoryDigest{value: fingerprint.digest})
+		v.results.Store(url, repositoryDigest{value: fingerprint.SHA256})
+		v.cache.put(ctx, url, fingerprint)
 	}
 	return fingerprint
 }
 
 type archiveFingerprint struct {
-	digest     string
-	entries    [sha256.Size]byte
-	payload    [sha256.Size]byte
-	hasPayload bool
+	SHA256        string `json:"sha256"`
+	EntriesSHA256 string `json:"entriesSha256"`
+	PayloadSHA256 string `json:"payloadSha256"`
+	HasPayload    bool   `json:"hasPayload"`
 }
 
 func fingerprintArchive(ctx context.Context, r io.Reader) archiveFingerprint {
@@ -267,12 +273,12 @@ func fingerprintArchive(ctx context.Context, r io.Reader) archiveFingerprint {
 		if !strings.EqualFold(entry.Name, "META-INF/MANIFEST.MF") && !archiveSigningEntry.MatchString(entry.Name) {
 			_, _ = io.WriteString(payload, entry.Name+"\x00")
 			_, _ = payload.Write(digest)
-			fingerprint.hasPayload = true
+			fingerprint.HasPayload = true
 		}
 	}
-	fingerprint.digest = fmt.Sprintf("%x", sha256.Sum256(data))
-	copy(fingerprint.entries[:], all.Sum(nil))
-	copy(fingerprint.payload[:], payload.Sum(nil))
+	fingerprint.SHA256 = fmt.Sprintf("%x", sha256.Sum256(data))
+	fingerprint.EntriesSHA256 = fmt.Sprintf("%x", all.Sum(nil))
+	fingerprint.PayloadSHA256 = fmt.Sprintf("%x", payload.Sum(nil))
 	return fingerprint
 }
 
