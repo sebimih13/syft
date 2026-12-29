@@ -248,6 +248,9 @@ func (c *archiveCataloger) processArchive(ctx context.Context, parentResolver fi
 	}
 
 	traversal.Digests = extracted.Digests
+	traversal.OpenArchive = func() (io.ReadCloser, error) {
+		return parentResolver.FileContentsByLocation(location)
+	}
 	ctx = archive.WithTraversal(ctx, traversal)
 
 	c.progress.Increment()

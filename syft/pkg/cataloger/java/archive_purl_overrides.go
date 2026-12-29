@@ -123,7 +123,12 @@ func archiveOverrideIdentity(override archivePURLOverride, digest, classPath str
 		GroupID: override.purl.Namespace, GroupSource: archiveOverrideSource, ArtifactSource: archiveOverrideSource,
 		OverrideSHA256: digest, OverrideMatchType: override.matchType, BundleClassPath: classPath,
 	}
-	if override.matchType == overrideOSGiRepack && manifest != nil {
+	recordArchiveVersionEvidence(identity, manifest, observed, override.matchType == overrideOSGiRepack)
+	return identity
+}
+
+func recordArchiveVersionEvidence(identity *pkg.JavaArchiveIdentity, manifest *pkg.JavaManifest, observed []archiveVersion, retainBundle bool) {
+	if retainBundle && manifest != nil {
 		identity.OriginalBundleSymbolicName = bundleSymbolicName(manifest)
 		identity.OriginalBundleVersion = manifest.Main.MustGet("Bundle-Version")
 	}
@@ -132,5 +137,4 @@ func archiveOverrideIdentity(override archivePURLOverride, digest, classPath str
 			identity.ObservedVersions = append(identity.ObservedVersions, pkg.JavaArchiveVersionObservation{Version: v.value, Sources: v.sources})
 		}
 	}
-	return identity
 }

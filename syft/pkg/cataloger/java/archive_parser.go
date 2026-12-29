@@ -73,6 +73,7 @@ type archiveParser struct {
 	// archiveDigests are of the archive file as a whole. When the archive cataloger task extracted the
 	// archive they come from that extraction, since the archive is not inside itself.
 	archiveDigests []file.Digest
+	openArchive    func() (io.ReadCloser, error)
 	// contentPath is the directory nested archives are unzipped into. Set only when this cataloger
 	// opened the archive itself, since only then does it recurse.
 	contentPath  string
@@ -145,6 +146,7 @@ func newJavaArchiveParser(ctx context.Context, reader file.LocationReadCloser, d
 		location:       reader.Location,
 		fileInfo:       newJavaArchiveFilename(currentFilepath),
 		archiveDigests: digests,
+		openArchive:    func() (io.ReadCloser, error) { return os.Open(archivePath) },
 		contentPath:    contentPath,
 		detectNested:   detectNested,
 		cfg:            cfg,
@@ -165,6 +167,7 @@ func newExtractedArchiveParser(trav *archive.Traversal, resolver file.Resolver, 
 		// the name it was reached by, as for isJavaArchiveName
 		fileInfo:       newJavaArchiveFilename(path.Base(trav.Location.AccessPath)),
 		archiveDigests: trav.Digests,
+		openArchive:    trav.OpenArchive,
 		cfg:            cfg,
 		maven:          maven.NewResolver(nil, cfg.mavenConfig()),
 	}, nil
@@ -194,10 +197,10 @@ func (j *archiveParser) parse(ctx context.Context, parentPkg *pkg.Package) ([]pk
 		if err != nil {
 			return nil, nil, err
 		}
-		mainPkgs := j.discoverMainPackages(ctx, manifest, properties, projects, parentPkg, overrideDigest, override)
+		mainPkgs, replaceMainPOM := j.discoverMainPackages(ctx, manifest, properties, projects, parentPkg, overrideDigest, override)
 		if len(mainPkgs) > 0 {
 			mainPkg = &mainPkgs[0]
-			auxPkgs = j.discoverAuxiliaryPackages(ctx, properties, projects, mainPkg)
+			auxPkgs = j.discoverAuxiliaryPackages(ctx, properties, projects, mainPkg, replaceMainPOM)
 		}
 		for i := range mainPkgs {
 			p := &mainPkgs[i]
@@ -300,13 +303,17 @@ func manifestAttribute(manifest *pkg.JavaManifest, name string) (string, bool) {
 
 func (j *archiveParser) discoverMainPackages(ctx context.Context, manifest *pkg.JavaManifest,
 	properties map[string]pkg.JavaPomProperties, projects map[string]*parsedPomProject, parent *pkg.Package,
-	overrideDigest string, override archivePURLOverride) []pkg.Package {
+	overrideDigest string, override archivePURLOverride) ([]pkg.Package, bool) {
 	group, name, version, pomProperties, parsedPom := j.discoverMainPackageFromPomInfo(ctx, manifest, properties, projects)
 	var project *pkg.JavaPomProject
 	if parsedPom != nil {
 		project = newPomProject(ctx, j.maven, parsedPom.path, parsedPom.project)
 	}
 
+	var verified verifiedManifestMaven
+	if overrideDigest == "" && (group == "" || name == "" || version == "") {
+		verified = j.verifyManifestMaven(ctx, manifest)
+	}
 	var identity *pkg.JavaArchiveIdentity
 	var versions []archiveVersion
 	if overrideDigest != "" {
@@ -314,6 +321,15 @@ func (j *archiveParser) discoverMainPackages(ctx context.Context, manifest *pkg.
 		observed := j.fallbackArchiveVersions(ctx, manifest)
 		identity = archiveOverrideIdentity(override, overrideDigest, j.declaredBundleClassPath(parent), manifest, observed)
 		versions = []archiveVersion{{value: override.purl.Version, sources: []string{archiveOverrideSource}}}
+	} else if verified.match != "" {
+		id, source := verified.candidate.id, verified.candidate.source
+		group, name = id.GroupID, id.ArtifactID
+		identity = &pkg.JavaArchiveIdentity{
+			GroupID: group, GroupSource: source, ArtifactSource: source,
+			RepositoryValidation: verified.match, BundleClassPath: j.declaredBundleClassPath(parent),
+		}
+		recordArchiveVersionEvidence(identity, manifest, j.fallbackArchiveVersions(ctx, manifest), true)
+		versions = []archiveVersion{{value: id.Version, sources: []string{verified.candidate.versionSource}}}
 	} else if strings.EqualFold(j.fileInfo.extension(), "jar") {
 		identity = &pkg.JavaArchiveIdentity{BundleClassPath: j.declaredBundleClassPath(parent)}
 		if group != "" {
@@ -349,7 +365,7 @@ func (j *archiveParser) discoverMainPackages(ctx context.Context, manifest *pkg.
 	}
 
 	if name == "" {
-		return nil
+		return nil, false
 	}
 	lics := j.discoverArchiveLicenses(ctx, group, name, versions[0].value, parsedPom, manifest)
 	main := pkg.Package{
@@ -378,7 +394,7 @@ func (j *archiveParser) discoverMainPackages(ctx context.Context, manifest *pkg.
 			if candidate == "" {
 				candidate = variant.GroupCandidate
 			}
-			if overrideDigest == "" {
+			if overrideDigest == "" && verified.match == "" {
 				variant.RepositoryValidation = j.cfg.archiveVerifier.verify(ctx, j.archiveDigests, candidate, name, v.value)
 			}
 			if variant.RepositoryValidation == archiveMatch && variant.GroupID == "" {
@@ -391,7 +407,7 @@ func (j *archiveParser) discoverMainPackages(ctx context.Context, manifest *pkg.
 		main.Metadata = metadata
 		packages = append(packages, main)
 	}
-	return packages
+	return packages, overrideDigest != "" || verified.match != ""
 }
 
 func pomEvidence(value, propertyValue, field string, properties pkg.JavaPomProperties, project *parsedPomProject) string {
@@ -713,12 +729,13 @@ func artifactIDMatchesFilename(artifactID, fileName string, artifactsMap *strset
 
 // discoverAuxiliaryPackages reports embedded Maven components alongside the main archive.
 func (j *archiveParser) discoverAuxiliaryPackages(ctx context.Context, properties map[string]pkg.JavaPomProperties,
-	projects map[string]*parsedPomProject, parentPkg *pkg.Package) []pkg.Package {
+	projects map[string]*parsedPomProject, parentPkg *pkg.Package, replaceMainPOM bool) []pkg.Package {
 	var pkgs []pkg.Package
 	var overriddenPOMPath string
-	if metadata, ok := parentPkg.Metadata.(pkg.JavaArchive); ok && metadata.Identity != nil &&
-		metadata.Identity.OverrideSHA256 != "" && metadata.PomProperties != nil {
-		overriddenPOMPath = metadata.PomProperties.Path
+	if replaceMainPOM {
+		if metadata, ok := parentPkg.Metadata.(pkg.JavaArchive); ok && metadata.PomProperties != nil {
+			overriddenPOMPath = metadata.PomProperties.Path
+		}
 	}
 
 	for parentPath, propertiesObj := range sortedIter(properties) {

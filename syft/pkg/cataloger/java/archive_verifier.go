@@ -14,6 +14,7 @@ import (
 	"github.com/anchore/syft/internal"
 	intFile "github.com/anchore/syft/internal/file"
 	"github.com/anchore/syft/syft/file"
+	"github.com/anchore/syft/syft/pkg/cataloger/java/internal/maven"
 )
 
 const (
@@ -28,6 +29,7 @@ type archiveVerifier struct {
 	repositories []string
 	client       http.Client
 	results      sync.Map
+	fingerprints sync.Map
 }
 
 type repositoryDigest struct {
@@ -45,7 +47,8 @@ func newArchiveVerifier(cfg ArchiveCatalogerConfig) *archiveVerifier {
 }
 
 func (v *archiveVerifier) verify(ctx context.Context, digests []file.Digest, group, artifact, version string) string {
-	if v == nil || !mavenCoordinate.MatchString(group) || !mavenCoordinate.MatchString(artifact) || !mavenCoordinate.MatchString(version) || strings.HasSuffix(version, "-SNAPSHOT") {
+	id := maven.NewID(group, artifact, version)
+	if v == nil || !usableRepositoryID(id) {
 		return ""
 	}
 	var archiveDigest string
@@ -59,20 +62,9 @@ func (v *archiveVerifier) verify(ctx context.Context, digests []file.Digest, gro
 		return ""
 	}
 
-	groupPath := strings.Split(group, ".")
-	for _, segment := range groupPath {
-		if segment == "" {
-			return ""
-		}
-	}
-	parts := append(groupPath, artifact, version, artifact+"-"+version+".jar")
 	status := archiveNotFound
-	for _, repository := range v.repositories {
-		base, err := url.Parse(strings.TrimSpace(repository))
-		if err != nil || base.Host == "" || (base.Scheme != "http" && base.Scheme != "https") {
-			continue
-		}
-		result := v.digest(ctx, base.JoinPath(parts...).String())
+	for _, requestURL := range v.repositoryURLs(id) {
+		result := v.digest(ctx, requestURL)
 		switch {
 		case result.value == archiveDigest:
 			return archiveMatch
@@ -83,6 +75,32 @@ func (v *archiveVerifier) verify(ctx context.Context, digests []file.Digest, gro
 		}
 	}
 	return status
+}
+
+func usableRepositoryID(id maven.ID) bool {
+	return mavenCoordinate.MatchString(id.GroupID) && !strings.Contains(id.GroupID, "..") && !strings.HasSuffix(id.GroupID, ".") &&
+		mavenCoordinate.MatchString(id.ArtifactID) && mavenCoordinate.MatchString(id.Version) && !strings.HasSuffix(id.Version, "-SNAPSHOT")
+}
+
+func (v *archiveVerifier) repositoryURLs(id maven.ID) []string {
+	parts := append(strings.Split(id.GroupID, "."), id.ArtifactID, id.Version, id.ArtifactID+"-"+id.Version+".jar")
+	var urls []string
+	for _, repository := range v.repositories {
+		base, err := url.Parse(strings.TrimSpace(repository))
+		if err != nil || base.Host == "" || (base.Scheme != "http" && base.Scheme != "https") {
+			continue
+		}
+		urls = append(urls, base.JoinPath(parts...).String())
+	}
+	return urls
+}
+
+func (v *archiveVerifier) get(ctx context.Context, requestURL string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	return v.client.Do(req)
 }
 
 func (v *archiveVerifier) digest(ctx context.Context, requestURL string) repositoryDigest {
@@ -98,11 +116,7 @@ func (v *archiveVerifier) digest(ctx context.Context, requestURL string) reposit
 
 func (v *archiveVerifier) fetchDigest(ctx context.Context, requestURL string) repositoryDigest {
 	unavailable := repositoryDigest{status: archiveUnavailable}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
-	if err != nil {
-		return unavailable
-	}
-	resp, err := v.client.Do(req)
+	resp, err := v.get(ctx, requestURL)
 	if err != nil {
 		return unavailable
 	}

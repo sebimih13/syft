@@ -333,10 +333,13 @@ func Test_archiveCataloger_decompressionBudgetIsSharedByATreeAndFreshPerTopLevel
 }
 
 func Test_archiveCataloger_noSelfContainsEdge(t *testing.T) {
-	// a jar java cannot identify records an unknown at its own coordinates; that must not turn into
-	// "x.jar CONTAINS x.jar", which a graph walker would loop on
+	// An instrumentation JAR excluded by Java records an unknown at its own coordinates.
+	// This must not turn into a self-referential CONTAINS edge.
 	rootDir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(rootDir, "x.jar"), testutils.Zip(t, map[string][]byte{"readme.txt": []byte("no manifest")}), 0o600))
+	jar := testutils.Zip(t, map[string][]byte{
+		"META-INF/MANIFEST.MF": []byte("Manifest-Version: 1.0\nWeave-Classes: test\n\n"),
+	})
+	require.NoError(t, os.WriteFile(filepath.Join(rootDir, "x.jar"), jar, 0o600))
 
 	tsk := newTestTask(t, cataloging.DefaultArchiveSearchConfig().WithMaxDepth(1), javaTask(), fileMetadataTask())
 	s := newTestSBOM()

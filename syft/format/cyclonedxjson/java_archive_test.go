@@ -6,6 +6,8 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,7 +27,8 @@ func TestCycloneDxJavaArchiveVersionVariants(t *testing.T) {
 	const poiPath = "lib/poi-3.13-20150929.jar"
 	const canonical = "pkg:maven/org.example/replacement@3.0"
 	inner := zipFixture(t, map[string][]byte{
-		"META-INF/MANIFEST.MF": []byte("Manifest-Version: 1.0\nBundle-SymbolicName: poi;singleton:=true\nBundle-Version: 3.13\nImplementation-Vendor-Id: org.apache.poi\nImplementation-Version: 3.13\nSpecification-Version: 3.13\n\n"),
+		"META-INF/MANIFEST.MF":      []byte("Manifest-Version: 1.0\nBundle-SymbolicName: poi;singleton:=true\nBundle-Version: 3.13\nEclipse-Wrapped-Bundle: org.example:replacement:3.0\nImplementation-Vendor-Id: org.apache.poi\nImplementation-Version: 3.13\nSpecification-Version: 3.13\n\n"),
+		"org/apache/poi/Main.class": []byte("payload"),
 	})
 	outer := zipFixture(t, map[string][]byte{
 		"META-INF/MANIFEST.MF": []byte("Manifest-Version: 1.0\nBundle-SymbolicName: org.example.plugin\nBundle-ClassPath: .," + poiPath + "\n\n"),
@@ -36,6 +39,15 @@ func TestCycloneDxJavaArchiveVersionVariants(t *testing.T) {
 	require.NoError(t, err)
 	repackOverrides, err := java.ParseArchivePURLOverrides(strings.NewReader(fmt.Sprintf(`{%q:{"purl":%q,"matchType":"osgi-repack"}}`, digest, canonical)))
 	require.NoError(t, err)
+	upstream := zipFixture(t, map[string][]byte{
+		"META-INF/MANIFEST.MF":      []byte("Manifest-Version: 1.0\n\n"),
+		"org/apache/poi/Main.class": []byte("payload"),
+	})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/maven/maven/org/example/replacement/3.0/replacement-3.0.jar", r.URL.Path)
+		_, _ = w.Write(upstream)
+	}))
+	defer server.Close()
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "org.example.plugin_1.0.jar"), outer, 0o600))
 	encoder, err := cyclonedxjson.NewFormatEncoderWithConfig(cyclonedxjson.EncoderConfig{Version: "1.6"})
@@ -52,6 +64,8 @@ func TestCycloneDxJavaArchiveVersionVariants(t *testing.T) {
 		{"generic traversal with override", 3, "exact"},
 		{"java traversal with repack override", 0, "osgi-repack"},
 		{"generic traversal with repack override", 3, "osgi-repack"},
+		{"java traversal with repository verification", 0, "repository"},
+		{"generic traversal with repository verification", 3, "repository"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			src, err := directorysource.NewFromPath(dir)
@@ -65,6 +79,8 @@ func TestCycloneDxJavaArchiveVersionVariants(t *testing.T) {
 				cfg.Packages.JavaArchive = cfg.Packages.JavaArchive.WithArchivePURLOverrides(overrides)
 			case "osgi-repack":
 				cfg.Packages.JavaArchive = cfg.Packages.JavaArchive.WithArchivePURLOverrides(repackOverrides)
+			case "repository":
+				cfg.Packages.JavaArchive = cfg.Packages.JavaArchive.WithMavenBaseURL(server.URL + "/maven/maven").WithUseNetworkForArchiveValidation(true)
 			}
 			result, err := syft.CreateSBOM(t.Context(), src, cfg)
 			require.NoError(t, err)
@@ -108,12 +124,17 @@ func TestCycloneDxJavaArchiveVersionVariants(t *testing.T) {
 					assert.Equal(t, canonical, c.PURL)
 					assert.Equal(t, "org.example", c.Group)
 					assert.Equal(t, "3.0", c.Version)
-					assert.Equal(t, tc.matchType, properties["syft:metadata:identity:overrideMatchType"])
-					if tc.matchType == "osgi-repack" {
+					if tc.matchType == "repository" {
+						assert.Equal(t, "osgi-repack", properties["syft:metadata:identity:repositoryValidation"])
+						assert.Equal(t, "META-INF/MANIFEST.MF#Eclipse-Wrapped-Bundle", properties["syft:metadata:identity:groupSource"])
+					} else {
+						assert.Equal(t, tc.matchType, properties["syft:metadata:identity:overrideMatchType"])
+						assert.Equal(t, digest, properties["syft:metadata:identity:overrideSha256"])
+					}
+					if tc.matchType != "exact" {
 						assert.Equal(t, "poi", properties["syft:metadata:identity:originalBundleSymbolicName"])
 						assert.Equal(t, "3.13", properties["syft:metadata:identity:originalBundleVersion"])
 					}
-					assert.Equal(t, digest, properties["syft:metadata:identity:overrideSha256"])
 					assert.Equal(t, "3.13", properties["syft:metadata:identity:observedVersions:1:version"])
 					assert.Equal(t, "META-INF/MANIFEST.MF#Specification-Version", properties["syft:metadata:identity:observedVersions:1:sources:2"])
 					continue

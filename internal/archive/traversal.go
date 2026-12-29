@@ -2,6 +2,7 @@ package archive
 
 import (
 	"context"
+	"io"
 	"path"
 	"slices"
 	"strings"
@@ -22,6 +23,9 @@ type Traversal struct {
 	// Digests are of the archive file itself, taken during extraction; a cataloger running inside the
 	// archive cannot compute them since the archive is not inside itself.
 	Digests []file.Digest
+
+	// OpenArchive reopens the original archive bytes in its parent filesystem while catalogers run.
+	OpenArchive func() (io.ReadCloser, error)
 
 	// Parent is the traversal of the archive this one is nested in, nil for an archive at the scan root.
 	Parent *Traversal

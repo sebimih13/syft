@@ -260,7 +260,7 @@ func (cfg *Catalog) AddFlags(flags clio.FlagSet) {
 		"load local SHA-256 to Maven PURL overrides from a JSON file")
 
 	flags.BoolVarP(&cfg.Java.UseNetworkForArchiveValidation, "java-archive-validation", "",
-		"verify Java archive coordinates against JAR bytes at the configured Maven repository")
+		"resolve or verify Java archive coordinates at the configured Maven repository, including verified OSGi repacks")
 
 	flags.StringVarP(&cfg.Source.Name, "source-name", "",
 		"set the name of the target being analyzed")
