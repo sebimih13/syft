@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -27,10 +28,12 @@ func TestMavenCentralDiscoveryVerifiesGroupsAndReusesBothCaches(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		collision bool
+		excluded  bool
 		wantPURL  string
 	}{
-		{"one verified group", false, "pkg:maven/org.mozilla/rhino-runtime@1.7.13"},
-		{"two verified groups are ambiguous", true, "pkg:generic/org.mozilla.rhino-runtime@1.7.13"},
+		{"one verified group", false, false, "pkg:maven/org.mozilla/rhino-runtime@1.7.13"},
+		{"two verified groups are ambiguous", true, false, "pkg:generic/org.mozilla.rhino-runtime@1.7.13"},
+		{"excluded artifact still resolves", false, true, "pkg:maven/org.mozilla/rhino-runtime@1.7.13"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls atomic.Int32
@@ -63,10 +66,18 @@ func TestMavenCentralDiscoveryVerifiesGroupsAndReusesBothCaches(t *testing.T) {
 			repositoryCache := filepath.Join(dir, "repository.json")
 			cfg := DefaultArchiveCatalogerConfig().WithMavenBaseURL(server.URL+"/maven").WithArchiveValidationCache(repositoryCache).
 				WithMavenCentralSearch(true, server.URL+"/primary", server.URL+"/legacy", searchCache)
+			if tc.excluded {
+				cfg = cfg.WithMavenCacheExclusions([]*regexp.Regexp{regexp.MustCompile("^internal-"), regexp.MustCompile("^rhino-")})
+			}
 			packages, _ := parseArchiveFixture(t, cfg, name, data)
 			require.Len(t, packages, 1)
 			assert.Equal(t, tc.wantPURL, packages[0].PURL)
 			assert.EqualValues(t, 4, calls.Load())
+			if tc.excluded {
+				assert.NoFileExists(t, searchCache)
+				assert.NoFileExists(t, repositoryCache)
+				return
+			}
 			cached, err := os.ReadFile(searchCache)
 			require.NoError(t, err)
 			var entries map[string]map[string][]string
@@ -86,6 +97,27 @@ func TestMavenCentralDiscoveryVerifiesGroupsAndReusesBothCaches(t *testing.T) {
 			assert.EqualValues(t, 4, calls.Load(), "warm search and repository caches avoid requests")
 		})
 	}
+}
+
+func TestExcludedMavenCacheMissStaysInMemory(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		_, _ = fmt.Fprint(w, `{"response":{"numFound":0,"docs":[]}}`)
+	}))
+	defer server.Close()
+	cache := filepath.Join(t.TempDir(), "search.json")
+	cfg := DefaultArchiveCatalogerConfig().WithMavenCentralSearch(true, server.URL, server.URL, cache).
+		WithMavenCacheExclusions([]*regexp.Regexp{regexp.MustCompile(`^ro\.amiq\.`)})
+	search, verifier := newMavenCentralSearcher(cfg), newArchiveVerifier(cfg)
+	internal := archiveSearchPair{artifact: "ro.amiq.plugin", version: "1.0"}
+	assert.Empty(t, search.groups(t.Context(), verifier, internal))
+	assert.Empty(t, search.groups(t.Context(), verifier, archiveSearchPair{artifact: "other", version: "1.0"}))
+	assert.Empty(t, search.groups(t.Context(), verifier, internal))
+	assert.EqualValues(t, 2, calls.Load(), "excluded misses can still be reused during the scan")
+	data, err := os.ReadFile(cache)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"other":{"1.0":[]}}`, string(data))
 }
 
 func TestMavenCentralNegativeCacheRequiresSuccessfulResponses(t *testing.T) {

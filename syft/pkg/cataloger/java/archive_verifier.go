@@ -47,7 +47,7 @@ func newArchiveVerifier(cfg ArchiveCatalogerConfig) *archiveVerifier {
 		repositories: cfg.mavenConfig().Repositories,
 		offline:      cfg.MavenOffline,
 		client:       http.Client{Timeout: 4 * time.Second},
-		cache:        newArchiveValidationCache(cfg.ArchiveValidationCache),
+		cache:        newArchiveValidationCache(cfg.ArchiveValidationCache, cfg.mavenCacheExclusions),
 	}
 }
 

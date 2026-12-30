@@ -229,6 +229,7 @@ func (cfg Catalog) ToPackagesConfig() pkgcataloging.Config {
 			WithMavenOffline(cfg.Java.MavenOffline).
 			WithUseNetworkForArchiveValidation(cfg.Java.UseNetworkForArchiveValidation).
 			WithArchiveValidationCache(cfg.Java.ArchiveValidationCache).
+			WithMavenCacheExclusions(cfg.Java.mavenCacheExclusions).
 			WithMavenCentralSearch(cfg.Java.MavenCentralSearch, cfg.Java.MavenCentralSearchURL, cfg.Java.MavenCentralLegacySearchURL, cfg.Java.MavenCentralSearchCache).
 			WithArchivePURLOverrides(cfg.Java.archivePURLOverrides).
 			WithMaxParentRecursiveDepth(cfg.Java.MaxParentRecursiveDepth).
@@ -272,6 +273,9 @@ func (cfg *Catalog) AddFlags(flags clio.FlagSet) {
 	flags.StringVarP(&cfg.Java.MavenCentralLegacySearchURL, "java-maven-central-legacy-search-url", "", "legacy Maven Central Solr search base URL")
 	flags.StringVarP(&cfg.Java.MavenCentralSearchCache, "java-maven-central-search-cache", "", "read and update a JSON cache of Maven Central artifact/version group candidates")
 
+	flags.StringArrayVarP(&cfg.Java.MavenCacheExclusions, "exclude-cache", "",
+		"skip Maven JSON cache writes for artifact IDs matching a regular expression (repeatable)")
+
 	flags.StringVarP(&cfg.Java.ArchiveValidationCache, "java-archive-validation-cache", "",
 		"read and update a JSON cache of Maven archive fingerprints")
 
@@ -311,6 +315,9 @@ func (cfg *Catalog) PostLoad() error {
 		return fmt.Errorf("cannot enable exclude-binary-overlap-by-ownership without enabling package-file-ownership-overlap")
 	}
 
+	if err := cfg.Java.loadMavenCacheExclusions(); err != nil {
+		return err
+	}
 	return cfg.Java.loadArchivePURLOverrides()
 }
 

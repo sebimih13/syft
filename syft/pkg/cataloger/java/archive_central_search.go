@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -26,10 +27,11 @@ const (
 )
 
 type mavenCentralSearcher struct {
-	endpoints []string
-	cachePath string
-	mu        sync.Mutex
-	entries   map[string]map[string][]string
+	endpoints  []string
+	cachePath  string
+	mu         sync.Mutex
+	entries    map[string]map[string][]string
+	exclusions []*regexp.Regexp
 }
 
 func newMavenCentralSearcher(cfg ArchiveCatalogerConfig) *mavenCentralSearcher {
@@ -40,7 +42,7 @@ func newMavenCentralSearcher(cfg ArchiveCatalogerConfig) *mavenCentralSearcher {
 	if endpoints[1] == "" {
 		endpoints[1] = defaultCentralLegacySearchURL
 	}
-	search := &mavenCentralSearcher{endpoints: slices.Compact(endpoints), cachePath: cfg.MavenCentralSearchCache, entries: make(map[string]map[string][]string)}
+	search := &mavenCentralSearcher{endpoints: slices.Compact(endpoints), cachePath: cfg.MavenCentralSearchCache, exclusions: cfg.mavenCacheExclusions, entries: make(map[string]map[string][]string)}
 	if search.cachePath != "" {
 		entries, err := readMavenJSONCache[[]string](search.cachePath)
 		if err != nil {
@@ -100,13 +102,10 @@ func (s *mavenCentralSearcher) groups(ctx context.Context, verifier *archiveVeri
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.cachePath != "" {
-		entries, err := updateMavenJSONCache(ctx, s.cachePath, pair.artifact, pair.version, groups)
-		if err == nil {
-			s.entries = entries
-			return groups
+	if s.cachePath != "" && !excludedFromMavenCache(pair.artifact, s.exclusions) {
+		if _, err := updateMavenJSONCache(ctx, s.cachePath, pair.artifact, pair.version, groups); err != nil {
+			log.Warnf("unable to update Maven Central search cache %q: %v", s.cachePath, err)
 		}
-		log.Warnf("unable to update Maven Central search cache %q: %v", s.cachePath, err)
 	}
 	if s.entries[pair.artifact] == nil {
 		s.entries[pair.artifact] = make(map[string][]string)

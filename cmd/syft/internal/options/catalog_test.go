@@ -48,6 +48,16 @@ func TestCatalogMavenOfflineConfiguration(t *testing.T) {
 	assert.True(t, archive.MavenCentralSearch)
 }
 
+func TestMavenCacheExclusionRegexValidation(t *testing.T) {
+	cfg := Catalog{Scope: "squashed"}
+	cfg.Java.MavenCacheExclusions = []string{`^ro\.amiq\.`, `^internal-`}
+	if assert.NoError(t, cfg.PostLoad()) {
+		assert.Len(t, cfg.Java.mavenCacheExclusions, 2)
+	}
+	cfg.Java.MavenCacheExclusions = []string{"["}
+	assert.ErrorContains(t, cfg.PostLoad(), "invalid --exclude-cache pattern")
+}
+
 func TestFlatten(t *testing.T) {
 	tests := []struct {
 		name     string

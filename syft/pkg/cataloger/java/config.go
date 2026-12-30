@@ -1,6 +1,7 @@
 package java
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/anchore/syft/syft/cataloging"
@@ -45,6 +46,7 @@ type ArchiveCatalogerConfig struct {
 	centralSearcher      *mavenCentralSearcher
 	archiveVerifier      *archiveVerifier
 	archivePURLOverrides ArchivePURLOverrides
+	mavenCacheExclusions []*regexp.Regexp
 
 	// UseMavenLocalRepository enables searching the local maven repository (`~/.m2/repository` by default) for parent POMs and other metadata.
 	// app-config: java.use-maven-local-repository
@@ -105,6 +107,12 @@ func (j ArchiveCatalogerConfig) WithUseNetworkForArchiveValidation(input bool) A
 
 func (j ArchiveCatalogerConfig) WithArchiveValidationCache(path string) ArchiveCatalogerConfig {
 	j.ArchiveValidationCache = path
+	return j
+}
+
+// WithMavenCacheExclusions skips writes to Java Maven JSON caches for matching artifact IDs.
+func (j ArchiveCatalogerConfig) WithMavenCacheExclusions(patterns []*regexp.Regexp) ArchiveCatalogerConfig {
+	j.mavenCacheExclusions = patterns
 	return j
 }
 

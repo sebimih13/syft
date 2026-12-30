@@ -10,6 +10,8 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sync"
 	"time"
 
@@ -20,12 +22,13 @@ import (
 type archiveValidationEntries map[string]map[string]archiveFingerprint
 
 type archiveValidationCache struct {
-	file    string
-	mu      sync.Mutex
-	entries archiveValidationEntries
+	file       string
+	mu         sync.Mutex
+	entries    archiveValidationEntries
+	exclusions []*regexp.Regexp
 }
 
-func newArchiveValidationCache(file string) *archiveValidationCache {
+func newArchiveValidationCache(file string, exclusions []*regexp.Regexp) *archiveValidationCache {
 	if file == "" {
 		return nil
 	}
@@ -34,7 +37,7 @@ func newArchiveValidationCache(file string) *archiveValidationCache {
 		log.Warnf("unable to read Maven archive validation cache %q: %v", file, err)
 		return nil
 	}
-	return &archiveValidationCache{file: file, entries: entries}
+	return &archiveValidationCache{file: file, entries: entries, exclusions: exclusions}
 }
 
 func readArchiveValidationCache(file string) (archiveValidationEntries, error) {
@@ -92,7 +95,7 @@ func (c *archiveValidationCache) put(ctx context.Context, repositoryURL string, 
 		return
 	}
 	artifact := cacheArtifactID(repositoryURL)
-	if artifact == "" {
+	if artifact == "" || excludedFromMavenCache(artifact, c.exclusions) {
 		return
 	}
 	c.mu.Lock()
@@ -101,6 +104,12 @@ func (c *archiveValidationCache) put(ctx context.Context, repositoryURL string, 
 	if err := c.write(ctx, artifact, repositoryURL, entry); err != nil {
 		log.Warnf("unable to update Maven archive validation cache %q: %v", c.file, err)
 	}
+}
+
+func excludedFromMavenCache(artifact string, patterns []*regexp.Regexp) bool {
+	return slices.ContainsFunc(patterns, func(pattern *regexp.Regexp) bool {
+		return pattern.MatchString(artifact)
+	})
 }
 
 func (c *archiveValidationCache) write(ctx context.Context, artifact, repositoryURL string, entry archiveFingerprint) error {
