@@ -13,6 +13,7 @@ type javaConfig struct {
 	ArchivePURLOverridesPath string `yaml:"archive-purl-overrides" json:"archive-purl-overrides" mapstructure:"archive-purl-overrides"`
 	archivePURLOverrides     java.ArchivePURLOverrides
 
+	MavenOffline                   bool   `yaml:"maven-offline" json:"maven-offline" mapstructure:"maven-offline"`
 	MavenCentralSearch             bool   `yaml:"maven-central-search" json:"maven-central-search" mapstructure:"maven-central-search"`
 	MavenCentralSearchURL          string `yaml:"maven-central-search-url" json:"maven-central-search-url" mapstructure:"maven-central-search-url"`
 	MavenCentralLegacySearchURL    string `yaml:"maven-central-legacy-search-url" json:"maven-central-legacy-search-url" mapstructure:"maven-central-legacy-search-url"`
@@ -48,6 +49,7 @@ var _ interface {
 
 func (o *javaConfig) DescribeFields(descriptions clio.FieldDescriptionSet) {
 	descriptions.Add(&o.ArchivePURLOverridesPath, `local JSON file mapping JAR SHA-256 digests to canonical Maven PURLs, with optional OSGi repack provenance`)
+	descriptions.Add(&o.MavenOffline, `disable Java Maven network requests, including POM enrichment. Enabled archive validation and Central search can read their caches`)
 	descriptions.Add(&o.MavenCentralSearch, `discover missing Maven groups through Central and verify candidate JARs at 'maven-url'`)
 	descriptions.Add(&o.MavenCentralSearchURL, `primary Maven Central Solr search base URL`)
 	descriptions.Add(&o.MavenCentralLegacySearchURL, `legacy Maven Central Solr search base URL`)

@@ -14,6 +14,10 @@ type ArchiveCatalogerConfig struct {
 	// capabilities-fields: IncludeIndexedArchives, IncludeUnindexedArchives
 	cataloging.ArchiveSearchConfig `yaml:",inline" json:"" mapstructure:",squash"`
 
+	// MavenOffline disables remote Maven requests while allowing configured cache reads.
+	// app-config: java.maven-offline
+	MavenOffline bool `yaml:"maven-offline" json:"maven-offline" mapstructure:"maven-offline"`
+
 	// 	UseNetwork enables network operations for java package metadata enrichment, such as fetching parent POMs and license information.
 	// app-config: java.use-network
 	UseNetwork bool `yaml:"use-network" json:"use-network" mapstructure:"use-network"`
@@ -83,6 +87,12 @@ func DefaultArchiveCatalogerConfig() ArchiveCatalogerConfig {
 	}
 }
 
+// WithMavenOffline prevents Maven requests, including POM enrichment, and keeps local cache access.
+func (j ArchiveCatalogerConfig) WithMavenOffline(offline bool) ArchiveCatalogerConfig {
+	j.MavenOffline = offline
+	return j
+}
+
 func (j ArchiveCatalogerConfig) WithUseNetwork(input bool) ArchiveCatalogerConfig {
 	j.UseNetwork = input
 	return j
@@ -150,7 +160,7 @@ func (j ArchiveCatalogerConfig) WithMaxParentRecursiveDepth(depth int) ArchiveCa
 
 func (j ArchiveCatalogerConfig) mavenConfig() maven.Config {
 	return maven.Config{
-		UseNetwork:              j.UseNetwork,
+		UseNetwork:              j.UseNetwork && !j.MavenOffline,
 		UseLocalRepository:      j.UseMavenLocalRepository,
 		LocalRepositoryDir:      j.MavenLocalRepositoryDir,
 		Repositories:            strings.Split(j.MavenBaseURL, ","),

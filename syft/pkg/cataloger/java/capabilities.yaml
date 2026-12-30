@@ -7,6 +7,9 @@ configs: # AUTO-GENERATED - config structs and their fields
         description: IncludeIndexedArchives indicates whether to search within indexed archive files (e.g., .zip).
       - key: IncludeUnindexedArchives
         description: IncludeUnindexedArchives indicates whether to search within unindexed archive files (e.g., .tar*).
+      - key: MavenOffline
+        description: MavenOffline disables remote Maven requests while allowing configured cache reads.
+        app_key: java.maven-offline
       - key: UseNetwork
         description: UseNetwork enables network operations for java package metadata enrichment, such as fetching parent POMs and license information.
         app_key: java.use-network

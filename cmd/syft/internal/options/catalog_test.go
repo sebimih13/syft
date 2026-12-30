@@ -36,6 +36,18 @@ func TestCatalog_PostLoad(t *testing.T) {
 	}
 }
 
+func TestCatalogMavenOfflineConfiguration(t *testing.T) {
+	cfg := Catalog{}
+	assert.False(t, cfg.ToPackagesConfig().JavaArchive.MavenOffline)
+	cfg.Java.MavenOffline = true
+	cfg.Java.UseNetworkForArchiveValidation = true
+	cfg.Java.MavenCentralSearch = true
+	archive := cfg.ToPackagesConfig().JavaArchive
+	assert.True(t, archive.MavenOffline)
+	assert.True(t, archive.UseNetworkForArchiveValidation)
+	assert.True(t, archive.MavenCentralSearch)
+}
+
 func TestFlatten(t *testing.T) {
 	tests := []struct {
 		name     string

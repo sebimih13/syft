@@ -208,10 +208,13 @@ func (v *archiveVerifier) repositoryFingerprint(ctx context.Context, url string,
 	if cached, ok := v.fingerprints.Load(url); ok {
 		return cached.(archiveFingerprint)
 	}
-	if fingerprint, ok := v.cache.get(url); ok && (!requireRhinoEngineV2 || fingerprint.RhinoEngineEntriesV2SHA256 != "") {
+	if fingerprint, ok := v.cache.get(url); ok && (!requireRhinoEngineV2 || fingerprint.RhinoEngineEntriesV2SHA256 != "" || v.offline) {
 		v.fingerprints.Store(url, fingerprint)
 		v.results.Store(url, repositoryDigest{value: fingerprint.SHA256})
 		return fingerprint
+	}
+	if v.offline {
+		return archiveFingerprint{}
 	}
 	resp, err := v.get(ctx, url)
 	if err != nil {

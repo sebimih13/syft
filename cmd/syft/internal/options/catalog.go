@@ -226,6 +226,7 @@ func (cfg Catalog) ToPackagesConfig() pkgcataloging.Config {
 			WithMavenLocalRepositoryDir(cfg.Java.MavenLocalRepositoryDir).
 			WithUseNetwork(*multiLevelOption(false, enrichmentEnabled(cfg.Enrich, task.Java, task.Maven), cfg.Java.UseNetwork)).
 			WithMavenBaseURL(cfg.Java.MavenURL).
+			WithMavenOffline(cfg.Java.MavenOffline).
 			WithUseNetworkForArchiveValidation(cfg.Java.UseNetworkForArchiveValidation).
 			WithArchiveValidationCache(cfg.Java.ArchiveValidationCache).
 			WithMavenCentralSearch(cfg.Java.MavenCentralSearch, cfg.Java.MavenCentralSearchURL, cfg.Java.MavenCentralLegacySearchURL, cfg.Java.MavenCentralSearchCache).
@@ -263,6 +264,8 @@ func (cfg *Catalog) AddFlags(flags clio.FlagSet) {
 
 	flags.BoolVarP(&cfg.Java.UseNetworkForArchiveValidation, "java-archive-validation", "",
 		"resolve or verify Java archive coordinates at the configured Maven repository, including verified OSGi repacks")
+
+	flags.BoolVarP(&cfg.Java.MavenOffline, "java-maven-offline", "", "disable Java Maven network requests and use configured caches for enabled validation and Central search")
 
 	flags.BoolVarP(&cfg.Java.MavenCentralSearch, "java-maven-central-search", "", "discover missing Maven groups through Central and verify candidate JARs at the configured Maven repository")
 	flags.StringVarP(&cfg.Java.MavenCentralSearchURL, "java-maven-central-search-url", "", "primary Maven Central Solr search base URL")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -27,6 +28,7 @@ const (
 // Cache repository results for the life of the cataloger, including misses, for repeated GAVs.
 type archiveVerifier struct {
 	repositories []string
+	offline      bool
 	client       http.Client
 	results      sync.Map
 	fingerprints sync.Map
@@ -43,6 +45,7 @@ var mavenCoordinate = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.+~-]*$`)
 func newArchiveVerifier(cfg ArchiveCatalogerConfig) *archiveVerifier {
 	return &archiveVerifier{
 		repositories: cfg.mavenConfig().Repositories,
+		offline:      cfg.MavenOffline,
 		client:       http.Client{Timeout: 4 * time.Second},
 		cache:        newArchiveValidationCache(cfg.ArchiveValidationCache),
 	}
@@ -64,7 +67,10 @@ func (v *archiveVerifier) verify(ctx context.Context, digests []file.Digest, gro
 		return ""
 	}
 
-	status := archiveNotFound
+	status := ""
+	if !v.offline {
+		status = archiveNotFound
+	}
 	for _, requestURL := range v.repositoryURLs(id) {
 		result := v.digest(ctx, requestURL)
 		switch {
@@ -98,6 +104,9 @@ func (v *archiveVerifier) repositoryURLs(id maven.ID) []string {
 }
 
 func (v *archiveVerifier) get(ctx context.Context, requestURL string) (*http.Response, error) {
+	if v.offline {
+		return nil, errors.New("Maven network requests are disabled")
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
 	if err != nil {
 		return nil, err
@@ -114,6 +123,9 @@ func (v *archiveVerifier) digest(ctx context.Context, requestURL string) reposit
 		if previous, ok := v.results.Load(requestURL); ok {
 			return previous.(repositoryDigest)
 		}
+	}
+	if v.offline {
+		return repositoryDigest{}
 	}
 	result := v.fetchDigest(ctx, requestURL)
 	if result.status != archiveUnavailable {

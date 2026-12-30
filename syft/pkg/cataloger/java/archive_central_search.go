@@ -78,6 +78,10 @@ func (s *mavenCentralSearcher) groups(ctx context.Context, verifier *archiveVeri
 		return cached
 	}
 
+	if verifier.offline {
+		return nil
+	}
+
 	allAnswered := true
 	var groups []string
 	for _, endpoint := range s.endpoints {
